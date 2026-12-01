@@ -39,6 +39,9 @@ place to describe how you learn best. Keep it short.
   names the problem and what goes wrong without it, in my own words. If not passable: one hint,
   then a simpler re-ask; if still stuck, explain briefly and re-ask once more. The practical
   check comes only after a passable answer.
+- Questions must read once: the setup in its own short sentences, then numbered parts that each
+  ask for one thing in the order I would work it out. No long sentences packed with ids or
+  conditions, and no fill-in templates whose blanks do not say who or what they refer to.
 
 ## Session preferences
 
