@@ -24,6 +24,12 @@ class WorkerTests(unittest.TestCase):
         with patch.dict(os.environ, LEARN_NOW=self.date + "T12:00:00Z"):
             return run(dict(self.req, id=str(uuid4()), action=action, **kw), self.root, self.bank)
 
+    def test_preview_counts_as_help(self):
+        question = self.call("ask", exposed=True)
+        result = self.call("answer", pending=question["pending"], rev=question["rev"], answer="antorcha")
+        self.assertEqual(result["quality"], 2)
+        self.assertFalse(result["independent"])
+
     def test_assisted_retry_due_isolation(self):
         ask = self.call("ask")
         self.assertNotIn("antorcha", json.dumps(ask))

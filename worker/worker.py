@@ -1,4 +1,4 @@
-﻿"""One bounded, private lesson request. The engine owns all learning writes."""
+"""One bounded, private lesson request. The engine owns all learning writes."""
 import json
 import os
 from pathlib import Path
@@ -132,6 +132,8 @@ class Lesson:
         p = self.pending
         if action == "ask" and not p:
             self.ask(req["word"])
+            if req.get("exposed"):
+                self.write(["hint", "--level", "nudge"])
         elif action in ("hint", "answer", "unknown"):
             # A completed pending ID is itself the durable receipt.
             attempt = next((a for a in self.attempts if a["pending"] == req["pending"]), {})
@@ -144,6 +146,9 @@ class Lesson:
                     require(self.pending and self.pending["id"] == p["id"] and self.pending["assistance"])
                     message = self.pending["hints"][0]
                 else:
+                    if req.get("exposed") and not p["assistance"] and self.data["stage"] == "question":
+                        self.write(["hint", "--level", "nudge"])
+                        require(self.pending and self.pending["id"] == p["id"] and self.pending["assistance"])
                     key = p["node"]
                     word = self.words[key]
                     text = p["response"] if self.data["stage"] == "assessment" else req.get("answer", "")
