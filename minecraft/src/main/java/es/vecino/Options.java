@@ -11,7 +11,8 @@ final class Options {
     UUID profile = UUID.randomUUID();
     boolean codex, assessment;
     int budget=1000;
-    boolean quiet, left, voice;
+    boolean quiet, left, voice, hidePortrait;
+    boolean dismissKeyChecked;
     boolean hints = true, history = true, jokes = true;
     int size = 72, duration = 120, frequency = 6000, reviewPace = 12000;
     int threshold = 2, volume = 70, speed;
@@ -91,6 +92,7 @@ final class Options {
         Options old = Vecino.JSON.fromJson(json, Options.class);
         codex=old.codex; assessment=old.assessment; budget=old.budget;
         quiet = old.quiet;
+        hidePortrait = old.hidePortrait;
         left = old.left;
         voice = old.voice;
         hints = old.hints;

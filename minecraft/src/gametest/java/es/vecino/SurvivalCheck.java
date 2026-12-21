@@ -25,9 +25,10 @@ import static es.vecino.VecinoClient.*;
 final class SurvivalCheck {
     private final boolean live = Boolean.getBoolean("vecino.liveCheck");
     private final boolean loop = live && Boolean.getBoolean("vecino.loopCheck");
+    private final boolean voiceCheck = loop && Boolean.getBoolean("vecino.voiceCheck");
     private static final String RESPONSE = Boolean.getBoolean("vecino.wordCheck")
             ? "madera" : "Para fabricar una mesa necesito madera.";
-    private int visibleTicks;
+    private int visibleTicks, beforeMenu;
     private int step, ticks, rev;
     private long chopped;
     private BlockPos target;
@@ -88,7 +89,12 @@ final class SurvivalCheck {
                 profile = opts.profile;
                 opts.codex = live;
                 opts.assessment = loop;
-                opts.voice = false;
+                opts.voice = voiceCheck;
+                if(voiceCheck){
+                    opts.volume=15;
+                    opts.duration=600;
+                }
+                check(later.matchesKey(GLFW.GLFW_KEY_H,0),"Dismiss key not assigned");
                 opts.save();
                 check(Vecino.words.size() == 220, "Vocabulary unavailable");
                 var torch = new ItemStack(Items.TORCH);
@@ -135,6 +141,7 @@ final class SurvivalCheck {
                         visibleTicks = 0;
                         return;
                     }
+                    if(voiceCheck && !voiceReady())return;
                     if (++visibleTicks < 10) return;
                     capture(c, name, "live-wood");
                     System.out.printf(Locale.ROOT,
@@ -181,6 +188,7 @@ final class SurvivalCheck {
                         && reply.rev() > rev, "Expected independent live pass (" + lesson.status + ")");
                 check(!reply.message().isBlank() && remaining > 0 && caption.contains(reply.message())
                         && !c.options.hudHidden && c.currentScreen == null, "Missing feedback on HUD");
+                if(voiceCheck && !voiceReady())return;
                 if (++visibleTicks < 10) return;
                 visibleTicks = 0;
                 checkProgress(true, 1);
@@ -200,6 +208,7 @@ final class SurvivalCheck {
                         "Expected new live request for wood");
                 if (remaining <= 0 || !caption.contains(reply.question()) || c.options.hudHidden
                         || c.currentScreen != null) return;
+                if(voiceCheck && !voiceReady())return;
                 if (++visibleTicks < 10) return;
                 capture(c, name, "live-follow-up");
                 System.out.println("Live automatic wood request on HUD: " + reply.question());
@@ -210,6 +219,7 @@ final class SurvivalCheck {
             }
             case 3 -> {
                 capture(c, name, "wood");
+                beforeMenu=remaining;
                 key(GLFW.GLFW_KEY_J);
                 advance();
             }
@@ -227,12 +237,14 @@ final class SurvivalCheck {
                 advance();
             }
             case 5 -> {
+                check(remaining==beforeMenu && remaining>0,"J consumed caption time");
                 capture(c, name, "phrase-1x");
                 c.getWindow().setScaleFactor(scale);
                 c.currentScreen.close();
                 advance();
             }
             case 6 -> {
+                check(remaining==beforeMenu-ticks,"Caption did not resume on close");
                 check(Antonio.phrase().contains("madera"), "Phrase history lost");
                 advance();
             }
@@ -242,22 +254,52 @@ final class SurvivalCheck {
                 pending = lesson.state.pending();
                 rev = lesson.state.rev();
                 if (remaining <= 0 || !caption.contains(lesson.state.question())) return;
+                if(visibleTicks==0)check(remaining==opts.duration,"Question ignored display duration");
                 // END_CLIENT_TICK can still see the framebuffer from before the HUD appeared.
                 if (++visibleTicks < 10) return;
                 capture(c, name, "question");
                 advance();
             }
             case 8 -> {
-                if (ticks < 200) return;
+                if (ticks < 60) return;
                 check(pending.equals(lesson.state.pending()) && rev == lesson.state.rev(), "Ignoring changed grade");
+                check(later.matchesKey(GLFW.GLFW_KEY_H,0),"Missing default dismiss key");
+                check(remaining==opts.duration-visibleTicks+1-ticks,"Question timer drifted");
+                key(GLFW.GLFW_KEY_H);
+                step=28;
+                ticks=0;
+            }
+            case 28 -> {
+                check(remaining==0 && lesson.pending() && lesson.state.rev()==rev,"H changed question");
                 key(GLFW.GLFW_KEY_R);
-                advance();
+                step=9;
+                ticks=0;
             }
             case 9 -> {
                 check(c.currentScreen != null, "R did not open");
+                if(ticks<18)return;
                 capture(c, name, "answer");
+                c.getWindow().setScaleFactor(1);
+                c.currentScreen.resize(c, c.getWindow().getScaledWidth(), c.getWindow().getScaledHeight());
+                step=27;
+                ticks=0;
+            }
+            case 27 -> {
+                if(ticks<18)return;
+                capture(c, name, "answer-1x");
+                c.currentScreen.children().stream().filter(ButtonWidget.class::isInstance)
+                        .map(ButtonWidget.class::cast).filter(b -> b.getMessage().getString().equals("Hide Antonio"))
+                        .findFirst().orElseThrow().onPress();
+                check(opts.hidePortrait,"Portrait did not hide");
+                step=29;
+                ticks=0;
+            }
+            case 29 -> {
+                capture(c,name,"portrait-hidden");
+                c.getWindow().setScaleFactor(scale);
                 c.currentScreen.close();
-                advance();
+                step=10;
+                ticks=0;
             }
             case 10 -> {
                 check(lesson.state.rev() == rev, "Escape changed grade");
@@ -284,6 +326,11 @@ final class SurvivalCheck {
             }
             case 14 -> {
                 check(c.currentScreen != null, "No answer screen on resume");
+                check(opts.hidePortrait,"Portrait setting lost on reload");
+                c.currentScreen.children().stream().filter(ButtonWidget.class::isInstance)
+                        .map(ButtonWidget.class::cast).filter(b -> b.getMessage().getString().equals("Show Antonio"))
+                        .findFirst().orElseThrow().onPress();
+                check(!opts.hidePortrait,"Portrait did not return");
                 for (var child : c.currentScreen.children())
                     if (child instanceof TextFieldWidget field) field.setText("piedra");
                 var submit = c.currentScreen.children().stream().filter(ButtonWidget.class::isInstance)
@@ -352,11 +399,29 @@ final class SurvivalCheck {
                 check(lesson.pending() && lesson.state.word().equals("wood"), "Practice missed the repair target");
                 checkProgress(false, 0);
                 System.out.println("Practice now opened a wood repair without changing evidence");
+                c.currentScreen.children().stream().filter(ButtonWidget.class::isInstance)
+                        .map(ButtonWidget.class::cast).filter(b -> b.getMessage().getString().equals("Hint"))
+                        .findFirst().orElseThrow().onPress();
+                visibleTicks=0;
+                advance();
+            }
+            case 26 -> {
+                check(ticks<600,"No hint on answer screen");
+                if(lesson.busy || !(c.currentScreen instanceof AnswerScreen screen) || screen.feedback.isBlank())return;
+                if(++visibleTicks<32)return;
+                checkProgress(false,0);
+                capture(c,name,"portrait-hint");
                 c.world.disconnect();
                 c.disconnect();
                 c.setScreen(new TitleScreen());
                 step = 16;
             }
         }
+    }
+    private boolean voiceReady(){
+        if(Antonio.voiceStatus.startsWith("Testing"))return false;
+        check(Antonio.voiceStatus.equals("Spain Spanish ready"),"Speech failed: "+Antonio.voiceStatus);
+        if(visibleTicks==0)System.out.println("Speech playback completed in phase "+step);
+        return true;
     }
 }

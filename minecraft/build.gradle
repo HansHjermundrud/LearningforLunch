@@ -104,6 +104,7 @@ loom.runs {
         if (project.hasProperty('liveCheck') || project.hasProperty('loopCheck')) vmArg '-Dvecino.liveCheck=true'
         if (project.hasProperty('loopCheck')) vmArg '-Dvecino.loopCheck=true'
         if (project.hasProperty('wordCheck')) vmArg '-Dvecino.wordCheck=true'
+        if (project.hasProperty('voiceCheck')) vmArg '-Dvecino.voiceCheck=true'
         if (project.hasProperty('restartFrom')) vmArg '-Dvecino.restartCheck=true'
         if (project.hasProperty('afterHint')) vmArg '-Dvecino.afterHint=true'
         if (project.hasProperty('scenarioCheck')) vmArg '-Dvecino.scenarioCheck=true'
@@ -156,6 +157,8 @@ tasks.named('runClientCheck') {
         if (!options.exists()) {
             options.parentFile.mkdirs()
             options.text = 'version:3955\nonboardAccessibility:false\npauseOnLostFocus:false\nrenderDistance:4\nsimulationDistance:5\n'
+            // Simulate the previous playtest's saved unbound Dismiss Antonio key.
+            options.append('key_key.vecino.later:key.keyboard.unknown\n')
         }
     }
 }

@@ -10,11 +10,17 @@
 
 ## Play
 
+Antonio reads questions, hints, feedback, chat replies and first-craft vocabulary through local speech. Use **Speech & Codex → Test voice** and check Voice, Volume and Quiet. Playback uses the system sound output independently of Minecraft's master volume. H dismisses the caption, but audio already playing can finish.
+
+On Windows the worker tries Spanish (Spain) voices through SAPI and OneCore. The owner's development launcher also sets VECINO_ESPEAK_DIR to a local installation of espeakng-loader 0.2.4. For another machine, install a Spanish (Spain) voice or configure that environment variable to point to the trusted espeakng_loader folder containing espeak-ng.dll and espeak-ng-data before starting the launcher. The ZIP contains no voice binaries. The fallback voice is synthetic and pronounces English with Spanish phonetics.
+
 Chop a tree after joining. When Antonio asks, press **R**, type a reply and press Enter. Try a word or a complete sentence. Ask why, request a translation, or use Hint. Escape dismisses the answer screen without grading. R resumes it. With no pending task, R opens **Ask Antonio · Ungraded**. Chat can help with a translation like “madera = wood” without awarding credit.
 
 **J** opens progress and stays open until you press J again, dismiss it, or select an action. Choose **Practice now** to earn credit or **Resume question** to continue. The panel shows attempts this visit, reviews due, distinct words tried, correct answers with and without help, and your last saved result. The three segments for the last word track naming it, asking for it and explaining its use. A guided success counts separately. Use the arrow keys to browse recent phrases. **K** toggles quiet mode. Rebind controls under De guiri a vecino.
 
-Running and jumping keep the caption visible. Choose a duration up to 30 seconds. Antonio reacts to a first craft once per player and world using vanilla statistics. Close the crafting screen and allow any previous message to finish. The default pace allows a new activity about every five minutes. A successful live answer can start a related question after seven seconds plus generation time. After help or correction, expect about 30 seconds before another attempt. Antonio waits during danger.
+**H** dismisses the current HUD message. It keeps an unanswered exercise available through R. If H was already taken, bind Dismiss Antonio in Controls. Use **Hide Antonio** on the response screen to hide his portrait there and on the HUD. Messages still appear. **Show Antonio** restores the portrait.
+
+Running and jumping keep the caption visible. Choose a duration up to 30 seconds. Menus and hiding the HUD pause that timer. A new automatic message waits until the previous one finishes. Antonio reacts to a first craft once per player and world using vanilla statistics. Close the crafting screen and allow any previous message to finish. The default pace allows a new activity about every five minutes. A successful live answer can start a related question after the feedback finishes and at least seven seconds have elapsed. After help or correction, expect about 30 seconds before another attempt. Generation takes additional time. Antonio waits during danger.
 
 The default local limit is 1,000 calls per visit. Existing settings persist. Change **Call limit** in Speech & Codex, where you can check connection status, usage and latency. Live questions and free-text sending are opt-in. Leave two calls for a new question and its assessment. Subscription limits still apply and may be reached much sooner. Offline questions are labeled. An unavailable semantic assessment may need a retry. Offline practice accepts a limited set of forms.
 

@@ -52,6 +52,7 @@ final class Antonio {
         history.addFirst(line);
         if(history.size()>5)history.removeLast();
         show("cheer","¡Primera vez! "+english+" → "+es);
+        narrate(es);
         if(word!=null){
             lesson.expose(word.id());
             if(!lesson.pending() && practice==null && queued==null){
@@ -128,7 +129,7 @@ final class Antonio {
             if(ticks>=next && !lesson.busy && !lesson.pending() && practice==null){
                 for(var line:lines) if(line.fact().equals(fact)){
                     queued=line;
-                    expires=ticks+400;
+                    expires=ticks+remaining+400;
                     break;
                 }
             }
@@ -142,17 +143,19 @@ final class Antonio {
             }
             queued=practice=null;safe=0;return true;
         }
+        if(queued!=null && (c.currentScreen!=null || c.options.hudHidden))expires++;
         if(queued!=null && ticks>expires) queued=null;
         if(unsafe){safe=0;return true;}
         if(++safe<5 || lesson.busy)return true;
-        if(remaining==0 && firstCraft(c))return true;
+        if(remaining>0)return true;
+        if(firstCraft(c))return true;
         if(lesson.pending()){
             queued=practice=null;
             if(!displayed.equals(lesson.state.pending())){
                 displayed=lesson.state.pending();
                 String source=skill(lesson.state.mode())+(lesson.state.live()?" · Live Codex":" · Offline");
                 show("listen",question()+"  ["+answer.getBoundKeyLocalizedText().getString()+"] · "+source);
-                remaining=Math.max(240,remaining);
+                narrate(question());
             }
             return true;
         }
@@ -173,7 +176,7 @@ final class Antonio {
         }
         if(practice!=null && followUp && (!opts.codex || !opts.assessment || lesson.calls+2>opts.budget))
             practice=null;
-        if(practice!=null && ticks>=askAt && (followUp || remaining==0 && !lesson.recent(practice.word()))){
+        if(practice!=null && ticks>=askAt && (followUp || !lesson.recent(practice.word()))){
             var target=practice;practice=null;
             send("opportunity",target.word(),"",target.fact());
         }
@@ -206,8 +209,10 @@ final class Antonio {
                 if(!reply.pending().isBlank()){
                     active.state=reply;
                     if(c.currentScreen instanceof AnswerScreen)focus();
-                }else if(c.currentScreen instanceof AnswerScreen screen)
+                }else if(c.currentScreen instanceof AnswerScreen screen){
                     screen.showChat(reply.live(),reply.message());
+                    if(reply.live())narrate(reply.message());
+                }
                 return;
             }
             String before=active.state.word();
@@ -221,7 +226,9 @@ final class Antonio {
                 return;
             }
             if((action.equals("ask") || fact.equals("practice") && !followUp) && active.pending() && c.currentScreen==null && !danger(c)){
+                displayed=reply.pending();
                 focus();
+                narrate(question());
                 return;
             }
             if(fact.equals("practice") && !active.pending() && reply.message().isBlank()
@@ -231,6 +238,7 @@ final class Antonio {
             }
             if(active.pending() && c.currentScreen instanceof AnswerScreen screen){
                 screen.showFeedback(reply.message(),reply.clarify());
+                narrate(reply.message());
                 return;
             }
             if(!active.pending() && !before.isBlank() && !reply.result().isBlank()){
@@ -247,15 +255,21 @@ final class Antonio {
                 }
             }
             if(c.currentScreen instanceof AnswerScreen)c.setScreen(null);
-            if(!active.pending() && !reply.message().isBlank() && !opts.quiet && !danger(c) && c.currentScreen==null)
+            if(!active.pending() && !reply.message().isBlank() && !opts.quiet && !danger(c) && c.currentScreen==null){
                 show(reply.result().equals("pass")?(reply.independent()?"yes":"hint"):"explain",reply.result().isBlank()?reply.message():
                         progress+(practice!=null && followUp?" · Next: "+skill(reply.progress().nextMode()):"")+"\n"+reply.message());
+                narrate(reply.message());
+            }
         }));
     }
     static void speak(Line line,int speed){
         if(lesson.pending())return;
         lesson.expose(line.word());
         if(opts.voice && !opts.quiet && opts.volume>0) audio(line.es(),speed);
+    }
+    private static void narrate(String text){
+        // Speak only the visible tutor line. Hearing a recall prompt never reveals its answer.
+        if(opts.voice && !opts.quiet && opts.volume>0 && !text.isBlank())audio(text,opts.speed);
     }
     static void audio(String phrase,int speed){
         var active=lesson;

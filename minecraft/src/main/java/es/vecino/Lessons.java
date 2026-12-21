@@ -184,7 +184,7 @@ final class Lessons {
                         try(var in=child.getInputStream()){return in.readNBytes(65537);}
                         catch(IOException e){throw new UncheckedIOException(e);}
                     });
-                    if(!child.waitFor(module.equals("voice") ? 20 : 85,TimeUnit.SECONDS) || child.exitValue()!=0) throw new IOException();
+                    if(!child.waitFor(module.equals("voice") ? 45 : 85,TimeUnit.SECONDS) || child.exitValue()!=0) throw new IOException();
                     return JsonParser.parseString(new String(bytes.get(2,TimeUnit.SECONDS),UTF_8)).getAsJsonObject();
                 } finally {
                     if(child.isAlive()) {

@@ -4,6 +4,8 @@ Windows, Minecraft Java 1.21.1, Fabric Loader 0.16.14, Fabric API 0.116.6, Java 
 
 ## Playtest follow-up
 
+The portrait run tested R at two GUI scales, hidden and restored portraits across a world reload, an actual offline hint, a paused caption timer in J and early dismissal with H. The follow-up automated client used a saved unbound key and verified H was available. With `-PloopCheck -PwordCheck -PvoiceCheck`, signed-in Codex generated a question, assessed “madera” and asked for a request. Windows reported local playback completed for all three turns. Six speech tests passed including non-silent Spanish PCM output. The local eSpeak NG fallback is independent of Minecraft narration. Audio quality was not assessed by a human. Build and JAR verification passed.
+
 The first packaged chat check for “madera = wood” returned unavailable despite a live connection. A regression test reproduced rejection of an echoed equals sign. The bridge now displays it as an arrow before validating the text. On the rebuilt JAR, all 55 worker tests passed again and the extracted runtime answered that exact message and generated a torch question through signed-in Codex. The model described placing a torch as making one, so activity phrasing can still be imprecise. The final chat change was tested outside the game client.
 
 The worker suite passed 55 tests, including assisted practice and progress snapshots. Model responses in the practice tests were simulated. An independent tester reproduced an early repeat after a hint during voluntary practice. The new regression verifies the prior success and review date survive that hint.

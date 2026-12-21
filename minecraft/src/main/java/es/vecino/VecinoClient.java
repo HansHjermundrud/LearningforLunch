@@ -36,7 +36,7 @@ public final class VecinoClient implements ClientModInitializer {
         phrases=bind("phrases",GLFW.GLFW_KEY_J);
         answer=bind("answer",GLFW.GLFW_KEY_R);
         quiet=bind("quiet",GLFW.GLFW_KEY_K);
-        later=bind("later",GLFW.GLFW_KEY_UNKNOWN);
+        later=bind("later",GLFW.GLFW_KEY_H);
         settings=bind("settings",GLFW.GLFW_KEY_UNKNOWN);
         ClientTickEvents.END_CLIENT_TICK.register(VecinoClient::tick);
         HudRenderCallback.EVENT.register((draw,delta)->hud(draw));
@@ -82,6 +82,15 @@ public final class VecinoClient implements ClientModInitializer {
         }
         if(opts==null){
             opts=Options.load(c.player.getUuid());
+            // Older installs saved the former unbound default. Respect any later rebind or unbind.
+            if(!opts.dismissKeyChecked && !opts.saveFailed){
+                if(later.isUnbound() && Arrays.stream(c.options.allKeys).noneMatch(k->k.matchesKey(GLFW.GLFW_KEY_H,0))){
+                    c.options.setKeyCode(later,later.getDefaultKey());
+                    KeyBinding.updateKeysByCode();
+                }
+                opts.dismissKeyChecked=true;
+                opts.save();
+            }
             lesson=new Lessons(opts.profile);
             var active=lesson;
             if(!opts.saveFailed){
@@ -101,13 +110,12 @@ public final class VecinoClient implements ClientModInitializer {
         while(settings.wasPressed()) c.setScreen(new SettingsScreen(c.currentScreen,opts));
         while(phrases.wasPressed()){
             if(c.currentScreen!=null) continue;
-            remaining=0;
             c.setScreen(Antonio.card());
         }
-        if(remaining>0) remaining--;
-        // Movement never dismisses a message. Item use only delays new prompts.
-        boolean interrupt=c.currentScreen!=null || opts.quiet || Antonio.danger(c);
-        if(interrupt) remaining=0;
+        // Count visible gameplay ticks only. A menu or hidden HUD pauses the caption.
+        boolean interrupt=c.currentScreen!=null || c.options.hudHidden;
+        if(opts.quiet || Antonio.danger(c)) remaining=0;
+        else if(!interrupt && remaining>0) remaining--;
         boolean busy=interrupt || c.player.isUsingItem()
                 || c.options.attackKey.isPressed() || c.options.useKey.isPressed();
         if(Antonio.tick(c,busy)) return;
@@ -132,7 +140,8 @@ public final class VecinoClient implements ClientModInitializer {
         TutorHud.begin();
     }
     private static void hud(DrawContext d){
-        if(opts==null || remaining<=0 || opts.quiet || MinecraftClient.getInstance().options.hudHidden) return;
+        var client=MinecraftClient.getInstance();
+        if(opts==null || remaining<=0 || opts.quiet || client.options.hudHidden || client.currentScreen!=null) return;
         TutorHud.draw(d);
     }
 }

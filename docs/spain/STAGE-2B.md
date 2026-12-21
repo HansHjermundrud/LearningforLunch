@@ -2,6 +2,8 @@
 
 ## December 21 playtest follow-up
 
+Answer and chat panels include an animated portrait. Hide Antonio persists across restarts and H dismisses an individual caption. The owner's launcher configures a user-local eSpeak NG fallback for speech, including live teaching. See .devtools/portrait.log and .devtools/portraitFinal.log for automated layout, duration, saved preferences, real Codex playback and package checks. The running game needs a restart. Human listening remains outstanding.
+
 The J panel now reads totals, last outcome and skill progression from LFL attempts. R distinguishes ungraded chat from an active exercise. First crafts use per-world vanilla statistics. The animated HUD stays visible through ordinary movement and separates assessment feedback from the saved outcome. The local cap defaults to 1,000 with live access still opt-in.
 
 Local disposable test logs under .devtools include craft3.log (staged combat, sprint jump, first craft, J), progresslive.log (authenticated one-word recall and automatic request), progressfull.log (offline recovery, Practice now, build, package and two server tests). The chat equation follow-up uses eqBuild.log and workerFinalEq.log. The private launcher remains Play Spanish Minecraft.cmd. Continue owner testing in 2B.

@@ -46,7 +46,7 @@ final class TutorHud {
         var info=font.wrapLines(Text.literal(footer),wrap);
         boolean extra=!footer.isBlank();
         int box=12+11*lines.size()+(extra?7+11*info.size():0);
-        int size=Math.min(opts.size,Math.min(width/4,Math.max(0,bottom-box-18)));
+        int size=opts.hidePortrait?0:Math.min(opts.size,Math.min(width/4,Math.max(0,bottom-box-18)));
         int x=opts.left?9:width-wrap-23;
         int y=bottom-size-box-7;
         int portrait=opts.left?9:width-size-9;

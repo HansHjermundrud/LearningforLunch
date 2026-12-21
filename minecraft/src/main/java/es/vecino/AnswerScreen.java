@@ -15,6 +15,10 @@ final class AnswerScreen extends Screen {
     String feedback="";
     private String submitted="";
     private String replySource="";
+    private final Portrait portrait=new Portrait();
+    private String responseMood="sorry";
+    private int textWidth(){return opts.hidePortrait?260:190;}
+    private Text portraitLabel(){return Text.literal(opts.hidePortrait?"Show Antonio":"Hide Antonio");}
     AnswerScreen(){super(Text.literal(lesson.pending()?"Answer Antonio":"Ask Antonio"));}
     @Override public boolean shouldPause(){return false;}
     @Override protected void init(){
@@ -24,17 +28,23 @@ final class AnswerScreen extends Screen {
         input.setMaxLength(120);input.setText(draft);
         addDrawableChild(input);setInitialFocus(input);
         addDrawableChild(ButtonWidget.builder(Text.literal(chat?"Ask":"Answer"),b->submit())
-            .dimensions(x,y+25,84,20).build());
+            .dimensions(x,y+25,59,20).build());
         if(chat && !active.state.due().isEmpty())
             addDrawableChild(ButtonWidget.builder(Text.literal("Review"),b->{
                 if(active.busy)return;
                 close();
                 Antonio.send("ask",active.state.due().getFirst(),"");
-            }).dimensions(x+88,y+25,84,20).build());
+            }).dimensions(x+63,y+25,55,20).build());
         if(!chat && opts.hints)addDrawableChild(ButtonWidget.builder(Text.literal("Hint"),b->Antonio.send("hint","",""))
-            .dimensions(x+88,y+25,84,20).build());
+            .dimensions(x+63,y+25,55,20).build());
+        addDrawableChild(ButtonWidget.builder(portraitLabel(),button->{
+            opts.hidePortrait=!opts.hidePortrait;
+            opts.save();
+            button.setMessage(portraitLabel());
+            setFocused(input);
+        }).dimensions(x+122,y+25,80,20).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Later"),b->close())
-            .dimensions(x+176,y+25,84,20).build());
+            .dimensions(x+206,y+25,54,20).build());
     }
     private void submit(){
         String value=input.getText().strip();
@@ -49,12 +59,16 @@ final class AnswerScreen extends Screen {
         Antonio.send(chat?"chat":"answer","",value);
     }
     void showChat(boolean live,String message){
+        responseMood=live?"talk":"sorry";
+        portrait.react(responseMood);
         replySource=live?"Live Codex":Antonio.status();
         feedback=message;
         if(live && input.getText().equals(submitted))input.setText("");
         setFocused(input);
     }
     void showFeedback(String message,boolean clarification){
+        responseMood=clarification?"explain":"hint";
+        portrait.react(responseMood);
         feedback=message;
         if(clarification && input.getText().equals(submitted)) input.setText("");
         setFocused(input);
@@ -66,29 +80,82 @@ final class AnswerScreen extends Screen {
         if(key==GLFW.GLFW_KEY_ENTER && getFocused()==input){submit();return true;}
         return super.keyPressed(key,scan,mods);
     }
+    /** A new reaction starts once per change, never once per frame or keystroke. */
+    private static final class Portrait {
+        private String mood="ready";
+        private long since=System.nanoTime();
+        void react(String next){
+            mood=next;
+            since=System.nanoTime();
+        }
+        String frame(double t){
+            return switch(mood){
+                case "ready" -> t<0.55?"ready":t<1.25?"talk":"listen";
+                case "typing" -> t%5.5<4.7?"listen":"think";
+                case "waiting" -> t%4.2<3.4?"think":"listen";
+                case "hint" -> t<0.45?"think":t<2.4?"hint":"listen";
+                case "explain" -> t<0.6?"talk":t<2.6?"explain":"ready";
+                case "talk" -> t<1.2?"talk":t<1.8 && opts.jokes?"wink":"listen";
+                default -> mood;
+            };
+        }
+        void draw(DrawContext d,int x,int y){
+            double t=(System.nanoTime()-since)*1e-9;
+            boolean waiting=mood.equals("waiting");
+            double breath=Math.sin(t*2.6);
+            double bounce=Math.sin(Math.PI*Math.min(1,t/0.52));
+            double lift=switch(mood){
+                case "ready","hint" -> 4*bounce;
+                case "typing" -> -2*bounce;
+                case "talk","explain" -> t<1.5?Math.sin(10*t)*1.5:0;
+                default -> 0;
+            };
+            var m=d.getMatrices();
+            m.push();
+            m.translate(x,(float)(y-breath-lift),0);
+            d.drawTexture(Vecino.id("textures/tutor/"+frame(t)+".png"),0,0,62,62,0,0,512,512,512,512);
+            m.pop();
+            if(waiting)for(int i=0;i<3;i++){
+                int left=x+45+i*5;
+                int top=y+4-(int)(2*Math.sin(t*6-i));
+                d.fill(left,top,left+3,top+3,0xff9ee3d4);
+            }
+        }
+    }
+    private void panel(DrawContext d,int cx,int cy,int top,String title,String source){
+        d.fill(cx-144,top,cx+144,cy+64,0xfa142326);
+        d.drawTextWithShadow(textRenderer,title,cx-130,top+9,0xffce76);
+        d.drawTextWithShadow(textRenderer,source,cx+130-textRenderer.getWidth(source),top+9,0x9ee3d4);
+        d.fill(cx-130,top+22,cx+130,top+23,0xff426064);
+        if(opts.hidePortrait)return;
+        String mood=feedback.isEmpty()?"ready":responseMood;
+        boolean reacting=portrait.mood.equals(responseMood) && System.nanoTime()-portrait.since<2_000_000_000L;
+        if(active.busy)mood="waiting";
+        else if(!reacting && !input.getText().isEmpty())mood="typing";
+        if(!mood.equals(portrait.mood))portrait.react(mood);
+        portrait.draw(d,cx-132,(top+25+cy+5-62)/2);
+    }
     private void drawChat(DrawContext d,int cx,int cy){
         String message=active.busy?"Thinking…":feedback;
         if(message.isEmpty()) message=Antonio.chatUnavailable();
         if(message.isEmpty()) message="Ask about Spanish, request a translation or get help.";
-        var lines=textRenderer.wrapLines(Text.literal(message),260);
-        int spacing=Math.clamp((cy-36)/Math.max(1,lines.size()),textRenderer.fontHeight,13);
-        int top=Math.max(2,Math.min(cy-54,cy-36-lines.size()*spacing));
-        int left=cx-130;
-        d.fill(cx-144,top,cx+144,cy+64,0xfa142326);
-        d.drawTextWithShadow(textRenderer,"Ask Antonio · Ungraded",left,top+10,0xffe2b0);
-        if(!active.busy && !replySource.isEmpty()){
-            int right=cx+130;
-            int start=right-textRenderer.getWidth(replySource);
-            d.drawTextWithShadow(textRenderer,replySource,start,top+10,0x9ee3d4);
-        }
-        d.fill(left,top+25,cx+130,top+26,0xff426064);
-        beginText(d,left,top+34,cy+5,lines.size()*spacing);
+        var lines=textRenderer.wrapLines(Text.literal(message),textWidth());
+        int spacing=beginMessage(d,cx,cy,lines.size(),"Ask Antonio · Ungraded",active.busy?"":replySource);
         int lineY=0;
         for(var line:lines){
             d.drawTextWithShadow(textRenderer,line,0,lineY,0xfff8ea);
             lineY+=spacing;
         }
         d.getMatrices().pop();
+    }
+    private int beginMessage(DrawContext d,int cx,int cy,int count,String title,String source){
+        int spacing=Math.clamp((cy-30)/Math.max(1,count),textRenderer.fontHeight,13);
+        int content=count*spacing+4;
+        int top=Math.max(3,Math.min(cy-87,cy-26-content));
+        panel(d,cx,cy,top,title,source);
+        int y=Math.max(top+29,(top+29+cy+5-content)/2);
+        beginText(d,cx+130-textWidth(),y,cy+5,content);
+        return spacing;
     }
     private void beginText(DrawContext d,int left,int top,int bottom,int contentHeight){
         var matrices=d.getMatrices();
@@ -101,17 +168,12 @@ final class AnswerScreen extends Screen {
         }
     }
     private void drawLesson(DrawContext d,int cx,int cy){
-        var question=textRenderer.wrapLines(Text.literal(Antonio.question()),260);
+        var question=textRenderer.wrapLines(Text.literal(Antonio.question()),textWidth());
         String help=active.busy?"Thinking…":feedback;
-        var response=textRenderer.wrapLines(Text.literal(help),260);
+        var response=textRenderer.wrapLines(Text.literal(help),textWidth());
         int count=question.size()+response.size();
-        int spacing=Math.clamp((cy-24)/Math.max(1,count),9,13);
-        int top=Math.max(2,Math.min(cy-68,cy-24-count*spacing));
-        d.fill(cx-144,top,cx+144,cy+64,0xfa142326);
-        d.drawTextWithShadow(textRenderer,Antonio.skill(active.state.mode()),cx-130,top+7,0xffce76);
         String source=active.state.live()?"Live Codex":"Offline practice";
-        d.drawTextWithShadow(textRenderer,source,cx+130-textRenderer.getWidth(source),top+7,0x9ee3d4);
-        beginText(d,cx-130,top+22,cy+5,count*spacing+4);
+        int spacing=beginMessage(d,cx,cy,count,Antonio.skill(active.state.mode()),source);
         int row=0;
         for(var line:question){
             d.drawTextWithShadow(textRenderer,line,0,row,0xfff8ea);
