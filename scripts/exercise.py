@@ -30,6 +30,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 
 import learnlib as L
 
@@ -343,9 +344,12 @@ def cmd_validate(args, root: pathlib.Path):
             continue
         work = folder / ".validate"
         work.mkdir(exist_ok=True)
-        tmp = folder / f".validate-{name}"
-        shutil.copy2(src, tmp)
+        # Python's runner imports the stem. A leading dot means relative import.
+        with tempfile.NamedTemporaryFile(dir=folder, prefix="_validate_", suffix=src.suffix,
+                                         delete=False) as handle:
+            tmp = pathlib.Path(handle.name)
         try:
+            shutil.copy2(src, tmp)
             rc, output = _run_check(folder, tmp.name, args.timeout)
         finally:
             tmp.unlink(missing_ok=True)

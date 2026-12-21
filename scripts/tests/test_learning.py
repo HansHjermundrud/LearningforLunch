@@ -823,6 +823,13 @@ class TestExercises(Base):
         """), "utf-8")
         (folder / "solution.py").write_text("def solve(x):\n    return 0\n", "utf-8")
         (folder / "retry-2026-10-01.py").write_text("def solve(x):\n    return x * 2\n", "utf-8")
+        references = folder / ".reference"
+        references.mkdir()
+        shutil.copy(folder / "retry-2026-10-01.py", references / "correct.py")
+        shutil.copy(folder / "solution.py", references / "flawed.py")
+        (references / "expect.json").write_text('{"correct.py":"PASS","flawed.py":"FAIL"}', "utf-8")
+        self.cmd("exercise.py", "validate", "exercises/t/ex")
+        self.assertFalse(list(folder.glob("_validate_*.py")))
         res = self.cmd("exercise.py", "check", "exercises/t/ex", expect=1)
         self.assertIn("FAIL", res.stdout)
         res = self.cmd("exercise.py", "check", "exercises/t/ex", "--file", "retry-2026-10-01.py")

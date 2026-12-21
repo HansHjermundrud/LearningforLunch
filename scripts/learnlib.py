@@ -280,7 +280,15 @@ def write_json(path, data) -> None:
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp, path)
+        # Windows indexers can briefly deny replacement of a just-read file.
+        for delay in (0.02, 0.05, 0.1, 0.2, None):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if os.name != "nt" or delay is None:
+                    raise
+                time.sleep(delay)
     except BaseException:
         try:
             os.unlink(tmp)
@@ -873,6 +881,9 @@ class Store:
     the first write, after byte-for-byte backups.
     """
 
+    # Optional precondition for single-command CLI processes. Checked under lock.
+    expected_rev: int | None = None
+
     def __init__(self, write: bool = False, lock_timeout: float = 5.0):
         self.write = write
         self.lock = Lock(timeout=lock_timeout) if write else None
@@ -887,9 +898,12 @@ class Store:
     def __enter__(self):
         if self.lock:
             self.lock.__enter__()
-            recover_journal(quiet=True)
         try:
+            if self.lock:
+                recover_journal(quiet=True)
             self._load()
+            if self.write and self.expected_rev is not None and self._state_rev != self.expected_rev:
+                raise ConflictError("The lesson changed. Refresh and review the current question before trying again.")
         except BaseException:
             if self.lock:
                 self.lock.__exit__(None, None, None)

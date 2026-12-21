@@ -1238,9 +1238,12 @@ def _question_text(ptype: str, variant: dict, order: list[str] | None) -> str:
     return "\n\n".join(out)
 
 
-def cmd_ask(args):
+def cmd_ask(args, *, review=None, lesson=None):
     adhoc = _stdin_json() if args.adhoc else None
     with L.Store(write=True) as st:
+        previous = st.state.get("active_topic")
+        if review:
+            st.state["active_topic"] = review["topic"]
         slug, topic = _topic(st.state)
         p = topic.get("pending")
         if p and p.get("stage") != "completed" and not args.replace:
@@ -1249,7 +1252,10 @@ def cmd_ask(args):
         node = _find_node(topic, args.node)
         attempts = topic.get("attempts", [])
         exit_id = args.exit or ""
-        if adhoc:
+        if review:
+            check = review["check"]
+            variant = check["variants"][0]
+        elif adhoc:
             check = {"id": args.check or f"adhoc-{len(attempts) + 1}", "type": adhoc.get("type", "short"), "role": "normal",
                      "variants": [dict(adhoc, id=adhoc.get("id", "v1"))], "hints": adhoc.get("hints", []),
                      "load_bearing": adhoc.get("load_bearing", adhoc.get("type", "short") != "mcq"),
@@ -1294,6 +1300,15 @@ def cmd_ask(args):
         }
         if adhoc:
             pending["inline"] = check
+        if lesson is not None:
+            pending["lesson"] = lesson
+            # Pin the exact rubric across edits and restarts.
+            if not adhoc:
+                pending["committed_check"] = check
+        if review:
+            pending["review_card"] = review["id"]
+            pending["return_to"] = previous
+            pending["return_step"] = topic.get("next", "")
         topic["pending"] = pending
         topic["next"] = (f"Waiting for the learner's answer to {pid} ({args.node} {check['id']}/{variant['id']}, {check['type']}); "
                          f"then grade it: python3 scripts/state.py record < result.json")
@@ -1308,7 +1323,9 @@ def cmd_ask(args):
 
 
 def _resolve_variant(topic: dict, slug: str, p: dict) -> tuple[dict, dict]:
-    if p.get("inline"):
+    if p.get("committed_check"):
+        check = p["committed_check"]
+    elif p.get("inline"):
         check = p["inline"]
     else:
         checks = exit_checks(topic, p["exit"])[1] if p.get("exit") else all_checks(topic, slug, p["node"])
@@ -1501,6 +1518,8 @@ def cmd_record(args):
         promote = data.get("promote", check.get("review", False)) and not p.get("inline") or data.get("promote") is True
         if promote:
             card = R.find_by_check(st.deck, slug, p["node"], check["id"])
+            if p.get("review_card") and (not card or card["id"] != p["review_card"]):
+                raise L.ConflictError("Review card changed. Check the pending review.")
             if card is None:
                 card = R.card_from_check(slug, p["node"], check, {c["id"] for c in st.deck["cards"]})
                 st.deck["cards"].append(card)
@@ -1521,6 +1540,9 @@ def cmd_record(args):
         st.state["last_grade"] = {"ts": attempt["ts"], "topic": slug, "attempt": attempt["id"]}
         topic["next"] = data.get("next") or (
             f"Repair {p['node']}: {why}" if readiness == "needs_repair" and attempt["kind"] != "review" else next_text(topic, slug))
+        if p.get("review_card"):
+            topic["next"] = p["return_step"]
+            st.state["active_topic"] = p["return_to"]
         _touch(topic, "record", f"{attempt['id']} {p['node']} {check['id']}/{variant['id']} {result} q{quality} help={assistance} -> {readiness}")
         _save(st, "\n".join([
             f"{attempt['id']}: {p['node']} {check['id']}/{variant['id']} {result}, quality {quality}"
@@ -1677,7 +1699,7 @@ def _next_context(topic: dict, slug: str) -> str:
 
 # --- main ----------------------------------------------------------------------------------
 
-def main(argv=None):
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -1734,7 +1756,11 @@ def main(argv=None):
     p = sub.add_parser("regrade"); p.add_argument("q"); p.add_argument("--reason", required=True); p.add_argument("--target")
     p.add_argument("--independent", action="store_true"); p.set_defaults(fn=cmd_regrade)
 
-    args = parser.parse_args(argv)
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
     L.cli_main(lambda: args.fn(args))
 
 

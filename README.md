@@ -1,10 +1,10 @@
 # Learning for Lunch
 
-Start here for standalone lessons. The [private Minecraft guide](minecraft/README.md) covers the optional game and its [development record](docs/spain/PROGRESS.md).
+**[Start a standalone Codex lesson on Windows](docs/CODEX.md)** or use the Claude Code guide below. The [private Minecraft guide](minecraft/README.md) covers the optional game and its [development record](docs/spain/PROGRESS.md).
 
-**A personal AI tutor inside Claude Code, combining structured lessons, rubric-based assessment, coding practice, and spaced repetition.**
+**A personal AI tutor inside Codex or Claude Code, combining structured lessons, rubric-based assessment, coding practice, and spaced repetition.**
 
-Learning for Lunch turns a Claude Code session into a persistent learning workspace. The tutor assesses your starting point, builds a plan around your goal, checks your understanding, and schedules future reviews. Lesson progress and notes are stored outside the conversation to support continuity across sessions.
+Learning for Lunch turns a terminal tutoring session into a persistent learning workspace. The tutor assesses your starting point, builds a plan around your goal, checks your understanding, and schedules future reviews. Lesson progress and notes are stored outside the conversation to support continuity across sessions.
 
 The heavy work happens while preparing a lesson: research, verified claims, committed answer keys, and validated exercises. The live lesson stays conversational: one explanation, one check, one save per turn.
 
@@ -20,7 +20,7 @@ The heavy work happens while preparing a lesson: research, verified claims, comm
 - **Your own course material** — Drop lecture notes, a syllabus or past exams into `resources/`. The tutor digests each document once, page-referenced, and uses it to scope the plan or as a supplementary source.
 - **Research, document and diagram agents** — Delegate topic research, document reading and visual verification to specialized Claude Code subagents.
 
-## How a lesson works
+## How a Claude Code lesson works
 
 1. **Start Claude Code.** Run `claude` from the project directory. A `SessionStart` hook injects the current date, active topic, lesson progress, and due reviews.
 2. **Choose a topic.** Run `/teach <topic>`. The tutor asks a few quick questions to place your level and clarifies what you want to achieve. A plain question outside `/teach` gets a direct answer instead.
@@ -31,7 +31,7 @@ The heavy work happens while preparing a lesson: research, verified claims, comm
 
 The tutor performs the assessment; the Python scripts store results and calculate review dates. `docs/SYSTEM.md` documents the data model, grade mapping, scheduling rules, and commands.
 
-## Getting started
+## Getting started with Claude Code
 
 ### Requirements
 
@@ -130,7 +130,7 @@ Use resources/course-notes.pdf as the primary guide for what I should learn (pag
 
 The `document-reader` agent reads the file once and stores a page-referenced digest with the lesson. See `resources/README.md`.
 
-## Commands
+## Claude Code commands
 
 | Command | Purpose |
 | --- | --- |
