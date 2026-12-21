@@ -1,0 +1,86 @@
+plugins {
+    id 'fabric-loom' version '1.9.2'
+}
+
+version = '0.1.0'
+group = 'es.vecino'
+
+dependencies {
+    minecraft 'com.mojang:minecraft:1.21.1'
+    mappings 'net.fabricmc:yarn:1.21.1+build.3:v2'
+    modImplementation 'net.fabricmc:fabric-loader:0.16.14'
+    modImplementation 'net.fabricmc.fabric-api:fabric-api:0.116.6+1.21.1'
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+def runtimeFiles = fileTree('..') {
+    include 'worker/worker.py', 'worker/voice.py', 'worker/README.md', 'dashboard/bridge.py',
+            'scripts/state.py', 'scripts/srs.py', 'scripts/learnlib.py'
+}
+def indexFile = layout.buildDirectory.file('generated/runtime/index.txt')
+tasks.register('runtimeIndex') {
+    inputs.files(runtimeFiles)
+    outputs.file(indexFile)
+    doLast {
+        def paths = runtimeFiles.collect { rootDir.parentFile.toPath().relativize(it.toPath()).toString().replace('\\','/') }
+        assert paths.containsAll(['worker/worker.py','scripts/state.py','dashboard/bridge.py'])
+        indexFile.get().asFile.text = paths.sort().join('\n') + '\n'
+    }
+}
+processResources {
+    dependsOn runtimeIndex
+    from(runtimeFiles) { into 'runtime' }
+    from(indexFile) { into 'runtime' }
+    filesMatching('fabric.mod.json') { expand version: project.version }
+}
+processResources {
+    from('../Spain-Handoff/Antonio/popups') {
+        include '*.png'
+        into 'assets/vecino/textures/tutor'
+    }
+    from('../Spain-Handoff/Antonio/skin/Antonio.png') {
+        rename { 'antonio.png' }
+        into 'assets/vecino/textures/tutor'
+    }
+}
+
+tasks.register('validateVillage', Exec) {
+    workingDir rootDir.parentFile
+    commandLine System.getenv('VECINO_PYTHON') ?: (File.separator == '\\' ? 'python.exe' : 'python3'),
+            'scripts/tests/test_village_content.py'
+}
+check.dependsOn validateVillage
+
+sourceSets {
+    gametest {
+        compileClasspath += main.output + main.compileClasspath
+        runtimeClasspath += main.output + main.runtimeClasspath
+    }
+}
+
+loom {
+    mods {
+        vecino { sourceSet sourceSets.main }
+        'vecino-test' { sourceSet sourceSets.gametest }
+    }
+    runs {
+        gameTest {
+            server()
+            source sourceSets.gametest
+            vmArg '-Dfabric-api.gametest'
+            vmArg '-Dfabric-api.gametest.report-file=report.xml'
+            runDir 'build/gametest'
+        }
+    }
+}
+
+loom.runs {
+    clientCheck {
+        client()
+        source sourceSets.gametest
+        runDir 'build/client-check'
+        vmArg '-Dvecino.clientCheck=true'
+    }
+}

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "vecino-test",
+  "version": "1.0.0",
+  "environment": "*",
+  "entrypoints": {
+    "client": ["es.vecino.ClientCheck"],
+    "fabric-gametest": ["es.vecino.VillageTest"]
+  },
+  "depends": {"vecino": "*", "fabric-gametest-api-v1": "*"}
+}

@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "vecino",
+  "name": "De guiri a vecino",
+  "version": "${version}",
+  "environment": "*",
+  "entrypoints": {
+    "main": [
+      "es.vecino.Vecino"
+    ],
+    "client": [
+      "es.vecino.VecinoClient"
+    ]
+  },
+  "depends": {
+    "minecraft": "1.21.1",
+    "fabricloader": ">=0.16.14",
+    "java": ">=21",
+    "fabric-api": ">=0.116.6"
+  },
+  "mixins": [
+    "vecino.mixins.json"
+  ]
+}
