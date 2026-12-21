@@ -1,0 +1,208 @@
+package es.vecino;
+
+import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.gui.screen.TitleScreen;
+import net.minecraft.client.gui.widget.ButtonWidget;
+import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.client.option.KeyBinding;
+import net.minecraft.client.util.InputUtil;
+import net.minecraft.client.util.ScreenshotRecorder;
+import net.minecraft.item.ItemStack;
+import net.minecraft.item.Items;
+import net.minecraft.util.math.BlockPos;
+import java.util.concurrent.CompletableFuture;
+import net.minecraft.world.GameMode;
+import org.lwjgl.glfw.GLFW;
+
+import net.minecraft.block.Blocks;
+import java.util.List;
+import java.util.Locale;
+import java.util.UUID;
+
+import static es.vecino.VecinoClient.*;
+
+/** Fresh survival world with one staged log for a repeatable vanilla mining test. */
+final class SurvivalCheck {
+    private int step, ticks, rev;
+    private long chopped;
+    private BlockPos target;
+    private String pending;
+    private UUID profile;
+    private double scale;
+    private List<String> inventory;
+
+    private static void check(boolean value, String message) {
+        if (!value) throw new AssertionError(message);
+    }
+
+    private void advance() {
+        System.out.println("Survival phase " + ++step);
+        ticks = 0;
+    }
+
+    private static void key(int code) {
+        KeyBinding.onKeyPressed(InputUtil.fromKeyCode(code, 0));
+    }
+
+    private static void capture(MinecraftClient c, String name, String tag) {
+        ScreenshotRecorder.saveScreenshot(c.runDirectory, name + "-" + tag + ".png",
+                c.getFramebuffer(), ignored -> {});
+    }
+
+    private static List<String> items(MinecraftClient c) {
+        var inv = c.player.getInventory();
+        return java.util.stream.IntStream.range(0, inv.size())
+                .mapToObj(i -> inv.getStack(i).toString()).toList();
+    }
+
+    boolean finished() { return step == 16; }
+
+    private CompletableFuture<Boolean> mined;
+
+    void tick(MinecraftClient c, String name) {
+        if (++ticks < 6 || c.getOverlay() != null) return;
+        if (step != 12 && (lesson == null || c.player == null)) return;
+        if (ticks % 300 == 0)
+            System.out.println("Survival waiting phase " + step + " tick " + ticks + " target " + target);
+        switch (step) {
+            case 0 -> {
+                if (lesson.busy || c.currentScreen != null || !c.player.isOnGround() || ticks < 80) return;
+                check(c.interactionManager.getCurrentGameMode() == GameMode.SURVIVAL, "Expected survival");
+                check(!lesson.pending() && !opts.codex && !opts.quiet, "Expected fresh offline profile");
+                profile = opts.profile;
+                opts.voice = false;
+                opts.save();
+                check(Vecino.words.size() == 220, "Vocabulary unavailable");
+                var torch = new ItemStack(Items.TORCH);
+                var original = torch.getName();
+                opts.language = "both";
+                check(torch.getName().getString().contains("antorcha"), "Bilingual label missing");
+                opts.language = "auto";
+                check(torch.getName().equals(original), "Original label missing");
+                target = c.player.getBlockPos().up().south();
+                var server = c.getServer();
+                var world = c.world.getRegistryKey();
+                server.execute(() -> server.getWorld(world).setBlockState(target, Blocks.OAK_LOG.getDefaultState()));
+                scale = c.getWindow().getScaleFactor();
+                capture(c, name, "spawn");
+                advance();
+            }
+            case 1 -> {
+                check(ticks < 300, "Survival mining failed");
+                if (mined == null) {
+                    if (!c.world.getBlockState(target).isOf(Blocks.OAK_LOG)) return;
+                    // Use the integrated server's normal survival harvest path.
+                    // No synthetic statistic or direct HUD invocation.
+                    var server = c.getServer();
+                    var id = c.player.getUuid();
+                    chopped = System.nanoTime();
+                    mined = server.submit(() -> server.getPlayerManager().getPlayer(id)
+                            .interactionManager.tryBreakBlock(target));
+                }
+                if (!mined.isDone()) return;
+                check(mined.join(), "Server rejected harvest");
+                advance();
+            }
+            case 2 -> {
+                check(ticks < 100, "No automatic wood phrase");
+                if (remaining <= 0 || !Antonio.phrase().contains("madera")) return;
+                System.out.printf(Locale.ROOT, "Survival wood HUD after %.3fs, voice enabled=%s%n",
+                        (System.nanoTime() - chopped) / 1e9, opts.voice);
+                advance();
+            }
+            case 3 -> {
+                capture(c, name, "wood");
+                key(GLFW.GLFW_KEY_J);
+                advance();
+            }
+            case 4 -> {
+                check(c.currentScreen != null, "J did not open");
+                var buttons = c.currentScreen.children().stream().filter(ButtonWidget.class::isInstance)
+                        .map(ButtonWidget.class::cast).toList();
+                check(buttons.stream().map(b -> b.getMessage().getString()).sorted().toList()
+                        .equals(List.of("Replay", "Slow")), "Unexpected card controls");
+                capture(c, name, "phrase");
+                check(buttons.stream().noneMatch(b -> b.active), "Muted replay should be disabled");
+                c.getWindow().setScaleFactor(1);
+                c.currentScreen.resize(c, c.getWindow().getScaledWidth(), c.getWindow().getScaledHeight());
+                advance();
+            }
+            case 5 -> {
+                capture(c, name, "phrase-1x");
+                c.getWindow().setScaleFactor(scale);
+                c.currentScreen.close();
+                advance();
+            }
+            case 6 -> {
+                check(Antonio.phrase().contains("madera"), "Phrase history lost");
+                advance();
+            }
+            case 7 -> {
+                check(ticks < 1600, "No question after exposure expired");
+                if (!lesson.pending() || lesson.busy) return;
+                pending = lesson.state.pending();
+                rev = lesson.state.rev();
+                if (remaining <= 0) return;
+                capture(c, name, "question");
+                advance();
+            }
+            case 8 -> {
+                if (ticks < 200) return;
+                check(pending.equals(lesson.state.pending()) && rev == lesson.state.rev(), "Ignoring changed grade");
+                key(GLFW.GLFW_KEY_R);
+                advance();
+            }
+            case 9 -> {
+                check(c.currentScreen != null, "R did not open");
+                capture(c, name, "answer");
+                c.currentScreen.close();
+                advance();
+            }
+            case 10 -> {
+                check(lesson.state.rev() == rev, "Escape changed grade");
+                inventory = items(c);
+                advance();
+            }
+            case 11 -> {
+                advance();
+                c.world.disconnect();
+                c.disconnect();
+                c.setScreen(new TitleScreen());
+            }
+            case 12 -> {
+                if (!(c.currentScreen instanceof TitleScreen) || c.getServer() != null) return;
+                advance();
+                c.createIntegratedServerLoader().start(name, () -> { throw new AssertionError("Reload failed"); });
+            }
+            case 13 -> {
+                if (ticks < 60 || lesson.busy || c.currentScreen != null) return;
+                check(profile.equals(opts.profile) && pending.equals(lesson.state.pending()), "Lost pending task");
+                check(inventory.equals(items(c)), "Inventory changed on reload");
+                key(GLFW.GLFW_KEY_R);
+                advance();
+            }
+            case 14 -> {
+                check(c.currentScreen != null, "No answer screen on resume");
+                for (var child : c.currentScreen.children())
+                    if (child instanceof TextFieldWidget field) field.setText("piedra");
+                var submit = c.currentScreen.children().stream().filter(ButtonWidget.class::isInstance)
+                        .map(ButtonWidget.class::cast).filter(b -> b.getMessage().getString().equals("Answer"))
+                        .findFirst().orElseThrow();
+                submit.onPress();
+                advance();
+            }
+            case 15 -> {
+                check(ticks < 600, "Pending answer did not complete");
+                if (lesson.busy || lesson.pending()) return;
+                check(lesson.state.rev() > rev && lesson.state.quality() <= 2, "Expected correction");
+                check(inventory.equals(items(c)), "Answer changed inventory");
+                capture(c, name, "feedback");
+                System.out.println("Survival check passed: staged log, J, R, ignore, escape, reload, answer");
+                c.world.disconnect();
+                c.disconnect();
+                c.setScreen(new TitleScreen());
+                advance();
+            }
+        }
+    }
+}

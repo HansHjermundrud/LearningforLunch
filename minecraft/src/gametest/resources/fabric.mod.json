@@ -5,7 +5,7 @@
   "environment": "*",
   "entrypoints": {
     "client": ["es.vecino.ClientCheck"],
-    "fabric-gametest": ["es.vecino.VillageTest"]
+    "fabric-gametest": ["es.vecino.VanillaTest"]
   },
-  "depends": {"vecino": "*", "fabric-gametest-api-v1": "*"}
+  "depends": {"fabric-gametest-api-v1": "*"}
 }

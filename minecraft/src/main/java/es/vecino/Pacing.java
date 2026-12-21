@@ -2,7 +2,7 @@ package es.vecino;
 
 /** Tick-based, measured only while playing. A reminder never opens a question. */
 final class Pacing {
-    enum Prompt { NONE, REVIEW, EXAMPLE, INVITATION }
+    enum Prompt { NONE, REVIEW, EXAMPLE }
     private int safe, sinceAny, sinceReview, sinceExample;
     private static final int LIMIT=20*60*60*24;
     private static int plus(int n){return Math.min(LIMIT,n+1);}
@@ -22,10 +22,9 @@ final class Pacing {
             sinceReview=sinceAny=0;
             return Prompt.REVIEW;
         }
-        if(exampleInterval>0 && sinceExample>=exampleInterval &&
-                (familiar || sinceExample>=2L*exampleInterval)){
+        if(exampleInterval>0 && sinceExample>=exampleInterval && familiar){
             sinceExample=sinceAny=0;
-            return familiar?Prompt.EXAMPLE:Prompt.INVITATION;
+            return Prompt.EXAMPLE;
         }
         return Prompt.NONE;
     }

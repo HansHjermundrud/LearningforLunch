@@ -3,11 +3,8 @@
   "id": "vecino",
   "name": "De guiri a vecino",
   "version": "${version}",
-  "environment": "*",
+  "environment": "client",
   "entrypoints": {
-    "main": [
-      "es.vecino.Vecino"
-    ],
     "client": [
       "es.vecino.VecinoClient"
     ]

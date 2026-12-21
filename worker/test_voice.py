@@ -1,57 +1,76 @@
-﻿import io
-import json
+import io
 import os
 import unittest
 from unittest.mock import patch
 
 from worker import voice
 
-REQUEST = dict(action="talk", model="local", line="One torch?",
-               context=dict(speaker=dict(name="Inés", private="secret"), scene="mine",
-                            memory="one favour", recent=["earlier"] * 4, known=["antorcha"]))
-CONFIG = dict(VECINO_LOCAL_URL="http://127.0.0.1:8080/v1/chat/completions",
-              VECINO_LOCAL_MODEL="example")
-FALLBACK = dict(line="One torch?", expression="talk")
+REQUEST = dict(action="speak", line="Una antorcha")
 
 
-@patch.dict(os.environ, CONFIG, clear=True)
-@patch.object(voice, "build_opener")
-class Dialogue(unittest.TestCase):
-    def test_offline(self, opener):
-        self.assertEqual(voice.respond(dict(REQUEST, model="off")), FALLBACK)
-        os.environ["VECINO_LOCAL_URL"] = "http://example.org"
-        self.assertEqual(voice.respond(REQUEST), FALLBACK)
-        os.environ.update(VECINO_HOSTED_URL="https://example.org", VECINO_HOSTED_MODEL="x")
-        self.assertEqual(voice.respond(dict(REQUEST, model="hosted")), FALLBACK)
-        opener.assert_not_called()
-
-    def test_bounded_data(self, opener):
-        def respond(**fields):
-            message = dict(content=json.dumps(fields))
-            opener.return_value.open.return_value = io.BytesIO(
-                json.dumps(dict(choices=[dict(message=message)])).encode())
-            return voice.respond(REQUEST)
-        good = dict(line="Una antorcha", expression="wink", language="es")
-        self.assertEqual(respond(**good), dict(line="Una antorcha", expression="wink"))
-        request = opener.return_value.open.call_args.args[0]
-        self.assertNotIn("Authorization", request.headers)
-        self.assertNotIn(b"secret", request.data)
-        self.assertEqual(request.data.count(b"earlier"), 3)
-        for change in (dict(line="/give"), dict(expression="other"), dict(intent="trade"),
-                       dict(language="fr"), dict(line="a"*161)):
-            self.assertEqual(respond(**(good | change)), FALLBACK)
-
-    def test_timeout(self, opener):
-        opener.return_value.open.side_effect = TimeoutError()
-        self.assertEqual(voice.respond(REQUEST), FALLBACK)
+@patch.dict(os.environ, {}, clear=True)
+class VoiceControls(unittest.TestCase):
+    @patch.object(voice, "speak")
+    def test_only_bounded_local_speech(self, speak):
+        for action, line in (("other", "Hola"), ("speak", "/give"), ("speak", "a"*321),
+                             ("speak", "https://example.org")):
+            self.assertFalse(voice.respond(dict(action=action, line=line))["spoken"])
+        speak.assert_not_called()
 
     @patch.object(voice.subprocess, "run")
-    def test_windows_voice(self, run, opener):
+    def test_windows_voice(self, run):
         with patch.object(voice.sys, "platform", "win32"):
             voice.respond(dict(REQUEST, action="speak", volume=0))
             run.assert_not_called()
-            self.assertEqual(voice.respond(dict(REQUEST, action="speak", speed=8)), FALLBACK)
+            run.return_value.returncode = 0
+            run.return_value.stdout = b"es-ES"
+            result = voice.respond(dict(REQUEST, action="speak", speed=8))
+            self.assertTrue(result["spoken"])
             self.assertEqual(run.call_args.kwargs["env"]["VECINO_RATE"], "3")
             self.assertNotIn(REQUEST["line"], run.call_args.args[0][-1])
             self.assertIn("es-ES", run.call_args.args[0][-1])
-            opener.assert_not_called()
+
+    @patch.object(voice.subprocess, "run")
+    def test_probe_reports_failure(self, run):
+        with patch.object(voice.sys, "platform", "win32"):
+            run.return_value.returncode = 0
+            run.return_value.stdout = b""
+            self.assertFalse(voice.respond(dict(action="probe"))["available"])
+            run.side_effect = TimeoutError()
+            self.assertFalse(voice.respond(dict(action="probe"))["spoken"])
+
+
+class SpanishSpeech(unittest.TestCase):
+    def test_no_implicit_native_library(self):
+        with self.assertRaises(ValueError):
+            voice.spanish_wav("relative", "Hola", 70, 0)
+
+    @unittest.skipUnless(os.name == "nt", "Windows sound fallback")
+    @patch.dict(os.environ, VECINO_ESPEAK_DIR="configured")
+    @patch("winsound.PlaySound")
+    @patch.object(voice, "spanish_wav", return_value=b"mock WAV")
+    @patch.object(voice.subprocess, "run")
+    def test_windows_fallback(self, run, generate, playback):
+        run.return_value.returncode = 2
+        result = voice.respond(dict(action="speak", line="Hola", speed=-2))
+        self.assertTrue(result["spoken"])
+        generate.assert_called_once_with("configured", "Hola", 70, -2)
+        playback.assert_called_once()
+        self.assertEqual(playback.call_args.args[0], b"mock WAV")
+
+    @unittest.skipUnless(os.name == "nt" and os.environ.get("VECINO_ESPEAK_DIR"),
+                         "Optional Spain voice DLL not configured")
+    def test_render_pcm_without_playback(self):
+        import wave
+        rendered = []
+        for speed in (0, -2):
+            data = voice.spanish_wav(os.environ["VECINO_ESPEAK_DIR"], "He cortado madera.", 70, speed)
+            with wave.open(io.BytesIO(data)) as wav:
+                self.assertEqual(wav.getnchannels(), 1)
+                self.assertEqual(wav.getsampwidth(), 2)
+                self.assertGreater(wav.getframerate(), 0)
+                samples = wav.readframes(wav.getnframes())
+                self.assertTrue(any(samples))
+                rendered.append(samples)
+        self.assertGreater(len(rendered[1]), len(rendered[0]))
+        self.assertNotEqual(*rendered)

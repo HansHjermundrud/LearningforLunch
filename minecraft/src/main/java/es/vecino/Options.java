@@ -9,11 +9,13 @@ final class Options {
     private transient boolean readOnly;
     transient boolean saveFailed;
     UUID profile = UUID.randomUUID();
-    boolean quiet, left, voice, theft, tomatoes, insults;
+    boolean codex, assessment;
+    int budget=5;
+    boolean quiet, left, voice;
     boolean hints = true, history = true, jokes = true;
     int size = 72, duration = 120, frequency = 6000, reviewPace = 12000;
     int threshold = 2, volume = 70, speed;
-    String model = "off", language = "auto", personality = "friendly", difficulty = "steady";
+    String language = "auto", personality = "friendly", difficulty = "steady";
     Set<String> pins = new HashSet<>();
 
     static Options load(UUID playerId) {
@@ -25,6 +27,7 @@ final class Options {
         Options options = new Options();
         try {
             if (Files.notExists(path)) {
+                options.voice = true;
                 options.path = path;
                 options.save();
                 return options;
@@ -33,11 +36,11 @@ final class Options {
             if (!json.has("profile")) throw new IllegalArgumentException("Missing profile");
             Options saved = Vecino.JSON.fromJson(json, Options.class);
             if (saved.profile == null || saved.pins == null ||
-                !List.of("off", "local", "hosted").contains(saved.model) ||
                 !List.of("auto", "both", "english", "spanish").contains(saved.language) ||
                 !List.of("calm", "friendly", "playful").contains(saved.personality) ||
                 !List.of("gentle", "steady", "challenge").contains(saved.difficulty))
                 throw new IllegalArgumentException("Invalid preferences");
+            saved.budget = Math.clamp(saved.budget, 0, 25);
             saved.size = Math.clamp(saved.size, 32, 120);
             saved.duration = Math.clamp(saved.duration, 20, 600);
             saved.threshold = Math.clamp(saved.threshold, 1, 10);
@@ -86,12 +89,10 @@ final class Options {
 
     void restore(String json) {
         Options old = Vecino.JSON.fromJson(json, Options.class);
+        codex=old.codex; assessment=old.assessment; budget=old.budget;
         quiet = old.quiet;
         left = old.left;
         voice = old.voice;
-        theft = old.theft;
-        tomatoes = old.tomatoes;
-        insults = old.insults;
         hints = old.hints;
         history = old.history;
         jokes = old.jokes;
@@ -102,7 +103,6 @@ final class Options {
         threshold = old.threshold;
         volume = old.volume;
         speed = old.speed;
-        model = old.model;
         language = old.language;
         personality = old.personality;
         difficulty = old.difficulty;

@@ -1,16 +1,8 @@
 {
-  "item.vecino.tortilla": "Potato omelette",
-  "item.vecino.tomate": "Tomato bread",
-  "item.vecino.bocadillo": "Ham sandwich",
-  "item.vecino.croquetas": "Croquettes",
-  "item.vecino.paella": "Paella",
-  "item.vecino.churros": "Churros with chocolate",
-  "block.vecino.azulejo": "Painted tile",
-  "item.vecino.abanico": "Folding fan",
-  "item.vecino.guitarra": "Guitar",
   "category.vecino": "De guiri a vecino",
-  "key.vecino.journal": "Spanish journal",
+  "key.vecino.phrases": "Antonio’s phrases",
   "key.vecino.settings": "Spanish settings",
   "key.vecino.later": "Dismiss Antonio",
-  "key.vecino.quiet": "Toggle quiet mode"
+  "key.vecino.quiet": "Toggle quiet mode",
+  "key.vecino.answer": "Answer Antonio"
 }

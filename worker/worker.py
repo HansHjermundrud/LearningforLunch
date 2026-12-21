@@ -11,6 +11,32 @@ import unicodedata
 from uuid import UUID
 
 PROJECT = Path(__file__).resolve().parents[1]
+FACTS = {"log": "wood", "stone": "stone", "torch": "torch", "bread": "bread", "chest": "chest"}
+CONTEXT = {"wood": "A builder needs planks.", "stone": "A mason is laying a wall.",
+           "torch": "The tunnel is dark.", "bread": "A traveller is hungry.",
+           "chest": "Your pockets are full."}
+REPAIR = {"wood": "Think of a tree trunk beside a stone wall. Name the wood in Spanish.",
+          "stone": "The pickaxe hit rock beneath the soil. Name the stone in Spanish.",
+          "torch": "Light the path home. What is the Spanish word for torch?",
+          "bread": "A baker has just taken a loaf out of the oven. Name the bread in Spanish.",
+          "chest": "Where could a miner store spare tools? Say chest in Spanish."}
+
+
+def provider(function, *args):
+    # Load only the installed adapter next to this file, never a learner script.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("codex_tutor", Path(__file__).with_name("codex_tutor.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return getattr(module, function)(*args)
+
+
+def generate(*args):
+    return provider("generate", *args)
+
+
+def assess(*args):
+    return provider("assess", *args)
 
 
 def require(condition):
@@ -41,7 +67,7 @@ def levels(attempts, threshold):
                 success.add(session)
                 if len(success) >= threshold:
                     result[word] = 2
-        elif attempt["result"] in ("unknown", "fail"):
+        elif attempt["result"] in ("unknown", "fail") and attempt["independent"]:
             failures.add(session)
             if len(failures) >= 2:
                 result[word] = 1
@@ -83,6 +109,7 @@ class Lesson:
         if prepare(folder):
             self.call(kind="command", module="state", args=["validate"])
         self.refresh()
+        self.initial_rev = self.data["rev"]
         if not self.data["topics"]:
             require(not self.data["cards"])
             self.write(["start", "Spanish", "--slug", "spain"])
@@ -115,23 +142,99 @@ class Lesson:
                   expected_rev=self.data["rev"])
         self.refresh()
 
-    def ask(self, key):
+    def ask(self, req):
+        ambient = req["action"] == "opportunity"
+        key = FACTS[req["fact"]] if ambient else req["word"]
+        if "rev" in req:
+            # Initialisation writes its own approved plan under revision checks.
+            # Compare the client's view with the state before those writes.
+            require(req["rev"] == self.initial_rev)
         word = self.words[key]
-        prior = [c for c in self.data["cards"] if c["node"] == key]
+        history = [a for a in self.attempts if a["node"] == key]
+        difficulty = req.get("difficulty", "steady")
+        require(difficulty in ("gentle", "steady", "normal", "challenge"))
+        cards = {c["check"]: c for c in self.data["cards"] if c["node"] == key}
+        due = [c for c in cards.values() if c["id"] in self.data["due"]["selected"]]
+        mode = "name"
+        if due:
+            mode = min(due, key=lambda c: c["due"])["check"].split("/")[-1]
+            require(mode in ("name", "request"))
+        elif (ambient and history and history[-1]["result"] == "pass" and history[-1]["independent"]
+              and difficulty != "gentle"):
+            mode = "request"
+        prior = cards.get(key + "/" + mode)
         kind = "initial"
         if prior:
-            kind = "review" if prior[0]["due"] <= self.data["date"] else "practice"
-        self.write(["ask", key, "--check", "name", "--kind", kind, "--adhoc"],
-                   dict(type="short", question=f"How do you say {word['en']} in Spanish?",
-                        answer=word["es"], required=[word["es"]],
-                        hints=["Starts with " + word["es"][:min(2, len(word["es"]) - 1)] + "..."]))
+            kind = "review" if prior in due else "practice"
+        prompt = f"How do you say {word['en']} in Spanish?"
+        if mode == "request":
+            prompt = f"Ask a friend for {word['en']} in Spanish."
+        elif len(history) % 2:
+            prompt = f"What's the Spanish word for {word['en']}?"
+        if ambient:
+            prompt = CONTEXT[key] + " " + prompt
+            if history and history[-1]["result"] in ("fail", "unknown") and mode == "name":
+                prompt = REPAIR[key]
+        hint = "Starts with " + word["es"][:min(2, len(word["es"]) - 1)] + "..."
+        if mode == "request":
+            hint = "Start your request with ¿Me das…?"
+        aliases = word.get("aliases", [])
+        live = False
+        if ambient and req.get("live") is True:
+            try:
+                turn = generate(key, word["en"], req["fact"], mode,
+                                "normal" if difficulty == "steady" else difficulty,
+                                [a["result"] for a in history[-3:]], [word["es"], *aliases], self.deadline)
+                if turn:
+                    prompt, hint = turn["prompt"], turn["hint"]
+                    live = True
+            except (ImportError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+                pass
+        required = [word["es"]] + (["request"] if mode == "request" else [])
+        # The immutable inline check carries the exact prompt, accepted forms,
+        # skill and provenance across restarts, even after a word bank update.
+        self.write(["ask", key, "--check", mode, "--kind", kind, "--adhoc"],
+                   dict(type="short", question=prompt, answer=word["es"], required=required,
+                        accepted=aliases, hints=[hint], live=live, exposed=req.get("exposed") is True,
+                        fact=req.get("fact") if ambient else None))
+
+    def evaluate(self, pending, text, req):
+        rubric = pending["key"]
+        word = self.words[pending["node"]]
+        mode = pending["check"]
+        valid = {normalize(v) for v in [rubric["answer"], *rubric.get("accepted", word.get("aliases", []))]}
+        value = normalize(text)
+        plain = value.removesuffix(" por favor").rstrip(",")
+        request = re.fullmatch(r"(?:me das|me pasas|me puedes dar|puedes darme|dame|pásame|quiero|necesito|quisiera) (.+)", plain)
+        noun = request[1] if request else plain
+        if mode == "name" and not request:
+            noun = re.sub(r"^(?:es|se dice|tengo|he puesto) ", "", noun)
+        if noun in valid:
+            if mode == "request" and not request:
+                return None, "Use the word in a request to a friend.", False
+            return "pass", "", False
+        if unstressed(noun) in map(unstressed, valid):
+            return None, "Check the accent and try again.", False
+        if pending["node"] in ("wood", "stone") and noun in ("madera", "la madera", "piedra", "la piedra"):
+            return "fail", "wood-stone", False
+        if any(noun in map(normalize, [w["es"], *w.get("aliases", [])]) for w in self.words.values()):
+            return "fail", "", False
+        if req.get("assessment") is True and req.get("live") is True and " " in value:
+            try:
+                verdict = assess(word["en"], mode, text, self.deadline)
+                if verdict in ("pass", "fail"):
+                    return verdict, "", True
+            except (ImportError, OSError, ValueError, subprocess.SubprocessError):
+                pass
+        return None, "Could you rephrase that? No grade yet.", False
 
     def handle(self, req):
         action = req["action"]
         message, attempt = "", {}
         p = self.pending
-        if action == "ask" and not p:
-            self.ask(req["word"])
+        clarify = assessed = False
+        if action in ("ask", "opportunity") and not p:
+            self.ask(req)
             if req.get("exposed"):
                 self.write(["hint", "--level", "nudge"])
         elif action in ("hint", "answer", "unknown"):
@@ -146,42 +249,49 @@ class Lesson:
                     require(self.pending and self.pending["id"] == p["id"] and self.pending["assistance"])
                     message = self.pending["hints"][0]
                 else:
-                    if req.get("exposed") and not p["assistance"] and self.data["stage"] == "question":
+                    if (req.get("exposed") or p["key"].get("exposed")) and not p["assistance"] and self.data["stage"] == "question":
                         self.write(["hint", "--level", "nudge"])
                         require(self.pending and self.pending["id"] == p["id"] and self.pending["assistance"])
-                    key = p["node"]
-                    word = self.words[key]
+                    reason = ""
                     text = p["response"] if self.data["stage"] == "assessment" else req.get("answer", "")
-                    if action == "unknown":
-                        require(self.data["stage"] == "question")
+                    if action == "unknown" or (self.data["stage"] == "assessment" and text == "I don't know"):
+                        require(self.data["stage"] == "question" or text == "I don't know")
                         text, result = "I don't know", "unknown"
                     else:
                         require(isinstance(text, str) and len(text) <= 160 and normalize(text))
-                        valid = [p["key"]["answer"], *word.get("aliases", [])]
-                        result = "pass" if normalize(text) in map(normalize, valid) else "fail"
-                        if result == "fail" and unstressed(text) in map(unstressed, valid):
-                            message = "Check the accent and try again."
-                    if not message:
-                        self.write(["record"], dict(op="spanish-" + p["id"], response=text,
+                        result, reason, assessed = self.evaluate(p, text, req)
+                    if not result:
+                        message, clarify = reason, True
+                    else:
+                        if self.data["stage"] == "question":
+                            self.write(["answer", "--", text])
+                            require(self.pending and self.pending["id"] == p["id"])
+                        self.write(["record"], dict(op="spanish-" + p["id"], misconception=reason,
                                    result=result, quality=5 if result == "pass" else 1,
-                                   note=req["session"], promote=True))
+                                   note=req["session"], promote=True, practice_history_only=True))
                         attempt = next(a for a in self.attempts if a["pending"] == p["id"])
-            if attempt:
+            if attempt and not self.pending:
                 word = self.words[attempt["node"]]
                 message = ("Correct! " if attempt["result"] == "pass" else "Try again later. ")
                 message += word["es"] + " — " + word["example"]
+                if attempt.get("misconception") == "wood-stone":
+                    message = "Piedra is stone. Madera is wood. " + word["example"]
         p = self.pending or {}
         due = set(self.data["due"]["selected"])
         return dict(ok=True, rev=self.data["rev"], pending=p.get("id", ""),
+                    question=p.get("question", ""), mode=p.get("check", ""), choices=[],
+                    live=assessed or bool(p.get("key", {}).get("live")), clarify=clarify,
                     word=p.get("node", ""), message=message or p.get("question", ""),
                     levels=levels(self.attempts, req.get("threshold", 2)),
-                    due=[c["node"] for c in self.data["cards"] if c["id"] in due],
+                    due=list(dict.fromkeys(c["node"] for c in self.data["cards"] if c["id"] in due)),
                     result=attempt.get("result", ""), quality=attempt.get("quality", 0),
                     independent=attempt.get("independent", False))
 
 
 def run(req, profiles, bank):
-    require(req["v"] == 1 and req["action"] in ("sync", "ask", "hint", "answer", "unknown"))
+    require(req["v"] == 1 and req["action"] in ("sync", "ask", "opportunity", "hint", "answer", "unknown"))
+    if req["action"] == "opportunity":
+        require(req["fact"] in FACTS)
     for key in ("profile", "session", "id"):
         require(str(UUID(req[key])) == req[key])
     require(type(req.get("threshold", 2)) is int and 1 <= req.get("threshold", 2) <= 10)
@@ -192,7 +302,7 @@ def run(req, profiles, bank):
         require(re.fullmatch("[a-zA-Z][a-zA-Z0-9_-]{0,31}", key))
         for text in (word["es"], word["en"], word["example"], *word.get("aliases", [])):
             require(isinstance(text, str) and 0 < len(text.strip()) <= 256)
-    deadline = min(time.time() * 1000 + 30000, req.get("deadline", float("inf")))
+    deadline = min(time.time() * 1000 + 80000, req.get("deadline", float("inf")))
     return Lesson(profiles.resolve() / req["profile"], words, deadline).handle(req)
 
 

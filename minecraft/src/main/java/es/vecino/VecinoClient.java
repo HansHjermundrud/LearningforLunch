@@ -14,26 +14,27 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.registry.Registries;
 import net.minecraft.text.Text;
 import net.minecraft.util.Formatting;
-import net.minecraft.util.hit.*;
 import org.lwjgl.glfw.GLFW;
 import java.util.*;
 import static es.vecino.Vecino.*;
 
 public final class VecinoClient implements ClientModInitializer {
+    private static net.minecraft.server.MinecraftServer sessionServer;
     static Options opts;
     static Lessons lesson;
     static String caption="",pose="ready";
     static int remaining;
     private static Pacing pacing=new Pacing();
-    private static KeyBinding journal,quiet,later,settings;
+    static KeyBinding phrases,quiet,later,settings,answer;
 
     static KeyBinding bind(String name,int key){
         return KeyBindingHelper.registerKeyBinding(new KeyBinding("key.vecino."+name,
                 InputUtil.Type.KEYSYM,key,"category.vecino"));
     }
     public void onInitializeClient() {
-        LocalSkins.register();
-        journal=bind("journal",GLFW.GLFW_KEY_J);
+        Vecino.loadWords();
+        phrases=bind("phrases",GLFW.GLFW_KEY_J);
+        answer=bind("answer",GLFW.GLFW_KEY_R);
         quiet=bind("quiet",GLFW.GLFW_KEY_K);
         later=bind("later",GLFW.GLFW_KEY_UNKNOWN);
         settings=bind("settings",GLFW.GLFW_KEY_UNKNOWN);
@@ -70,8 +71,12 @@ public final class VecinoClient implements ClientModInitializer {
     }
     private static void tick(MinecraftClient c){
         if(c.player==null || c.getServer()==null || !c.isInSingleplayer()){
-            lesson=null; opts=null; remaining=0; pacing=new Pacing();
+            sessionServer=null; Antonio.reset(); lesson=null; opts=null; remaining=0; pacing=new Pacing();
             return;
+        }
+        if(sessionServer!=c.getServer()){
+            sessionServer=c.getServer();
+            Antonio.reset(); opts=null; remaining=0; pacing=new Pacing();
         }
         if(opts==null){
             opts=Options.load(c.player.getUuid());
@@ -86,41 +91,39 @@ public final class VecinoClient implements ClientModInitializer {
             }
         }
         while(quiet.wasPressed()) toggle();
+        while(answer.wasPressed()) if(c.currentScreen==null) Antonio.focus();
         while(later.wasPressed()) remaining=0;
         while(settings.wasPressed()) c.setScreen(new SettingsScreen(c.currentScreen,opts));
-        while(journal.wasPressed()){
+        while(phrases.wasPressed()){
             if(c.currentScreen!=null) continue;
             remaining=0;
-            var screen=new Journal();
-            c.setScreen(screen);
-            if(c.crosshairTarget instanceof EntityHitResult hit)
-                screen.world("visit",hit.getEntity().getUuid(),null);
+            c.setScreen(Antonio.card());
         }
         if(remaining>0) remaining--;
         boolean unsafe=c.currentScreen!=null || !c.player.isOnGround() || c.player.isUsingItem()
                 || c.player.hurtTime>0 || c.player.isOnFire() || c.player.isSprinting()
                 || c.options.attackKey.isPressed() || c.options.useKey.isPressed()
                 || c.player.getHealth()<10 || c.player.getAttacker()!=null;
-        if(unsafe || opts.quiet) remaining=0;
+        if(unsafe || opts.quiet || Antonio.danger(c)) remaining=0;
+        if(Antonio.tick(c,unsafe)) return;
         var w=unsafe?null:lookup(c.player.getMainHandStack());
         var prompt=pacing.tick(opts.quiet,unsafe || lesson.busy,lesson.pending(),
                 !lesson.state.due().isEmpty(),w!=null && level(w)>0,opts.reviewPace,opts.frequency);
         switch(prompt){
-            case REVIEW -> show("proud","A word from last time is ready in your journal.");
+            case REVIEW -> show("proud","A word from last time is ready to review. ["+
+                    answer.getBoundKeyLocalizedText().getString()+"]");
             case EXAMPLE -> {
-                lesson.exposed.add(w.id());
+                lesson.expose(w.id());
                 if(opts.personality.equals("playful") && opts.jokes && w.id().equals("torch")
                         && c.player.getMainHandStack().getCount()==1)
                     show("pout","¡La última antorcha! · Your last torch!");
                 else show(opts.personality.equals("playful")?"wink":"talk",w.example());
             }
-            case INVITATION -> show(c.world.isNight()?"sleep":"ready",
-                    opts.personality.equals("calm")?"Your journal is ready.":"Open your journal when you fancy a chat.");
             default -> {}
         }
     }
     static void show(String expression,String line){
-        pose=expression; caption=line; remaining=opts.duration;
+        Antonio.translation=""; pose=expression; caption=line; remaining=opts.duration;
     }
     private static void hud(DrawContext d){
         if(opts==null || remaining<=0 || opts.quiet || MinecraftClient.getInstance().options.hudHidden) return;
@@ -128,10 +131,14 @@ public final class VecinoClient implements ClientModInitializer {
         int width=d.getScaledWindowWidth(),height=d.getScaledWindowHeight();
         int size=Math.min(opts.size,Math.min(width/4,height/3));
         int x=opts.left?6:width-size-6,y=height-size-52;
-        int wrap=Math.min(180,width/2-14);
+        if(!Antonio.translation.isEmpty()){
+            Antonio.drawPhrase(d,x,y,size);
+            return;
+        }
+        int wrap=Math.min(210,width-24);
         var lines=font.wrapLines(Text.literal(caption),wrap);
-        int sx=opts.left?6:width-wrap-6,sy=y-12*lines.size()-6;
-        d.fill(sx-3,sy-3,sx+wrap+3,y-3,0xe4172629);
+        int sx=opts.left?6:width-wrap-6,sy=Math.max(6,y-12*lines.size()-6);
+        d.fill(sx-3,sy-3,sx+wrap+3,sy+12*lines.size(),0xe4172629);
         for(var line:lines){ d.drawTextWithShadow(font,line,sx,sy,0xfff0cc); sy+=12; }
         d.drawTexture(id("textures/tutor/"+pose+".png"),x,y,size,size,0,0,512,512,512,512);
     }

@@ -1,11 +1,8 @@
 {
-  "item.vecino.tortilla": "Tortilla de patatas",
-  "item.vecino.tomate": "Pan con tomate",
-  "item.vecino.bocadillo": "Bocadillo de jamón",
-  "item.vecino.croquetas": "Croquetas",
-  "item.vecino.paella": "Paella",
-  "item.vecino.churros": "Churros con chocolate",
-  "block.vecino.azulejo": "Azulejo",
-  "item.vecino.abanico": "Abanico",
-  "item.vecino.guitarra": "Guitarra"
+  "category.vecino": "De guiri a vecino",
+  "key.vecino.phrases": "Frases de Antonio",
+  "key.vecino.settings": "Ajustes de español",
+  "key.vecino.later": "Ocultar a Antonio",
+  "key.vecino.quiet": "Alternar silencio",
+  "key.vecino.answer": "Responder a Antonio"
 }

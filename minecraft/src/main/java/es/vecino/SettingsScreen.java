@@ -7,7 +7,7 @@ import net.minecraft.text.Text;
 import java.util.*;
 
 final class SettingsScreen extends Screen {
-    private static final String[] PAGES = {"Learning", "Antonio", "Village", "Bilingual pins"};
+    private static final String[] PAGES = {"Learning", "Antonio", "Bilingual pins", "Speech & Codex"};
     private final Screen parent;
     private final Options options;
     private final List<Vecino.Word> words = Vecino.words.values().stream()
@@ -71,11 +71,8 @@ final class SettingsScreen extends Screen {
                 cell(5, "Reviews: " + pace(o.reviewPace), () ->
                         o.reviewPace = next(o.reviewPace, List.of(0, 3600, 7200, 12000, 24000)));
                 cell(6, "History: " + on(o.history), () -> o.history = !o.history);
-                cell(7, "Model: " + o.model, () -> {
-                    var modes = "yes".equals(System.getenv("VECINO_ALLOW_HOSTED"))
-                            ? List.of("off", "local", "hosted") : List.of("off", "local");
-                    o.model = next(o.model, modes);
-                });
+                cell(7, "Phrases: " + pace(o.frequency), () ->
+                        o.frequency = next(o.frequency, List.of(0, 1200, 3600, 6000, 12000)));
                 button(0, 5, 96, "Gentle preset", () -> o.preset("gentle"));
                 button(102, 5, 96, "Steady preset", () -> o.preset("steady"));
                 button(204, 5, 96, "Challenge preset", () -> o.preset("challenge"));
@@ -90,16 +87,23 @@ final class SettingsScreen extends Screen {
                 cell(4, "Voice: " + on(o.voice), () -> o.voice = !o.voice);
                 cell(5, "Volume: " + o.volume + "%", () -> o.volume = (o.volume + 10) % 110);
                 cell(6, "Speech speed: " + o.speed, () -> o.speed = o.speed == 3 ? -3 : o.speed + 1);
-            }
-            case 2 -> {
-                cell(0, "Encounters: " + pace(o.frequency), () ->
-                        o.frequency = next(o.frequency, List.of(0, 1200, 3600, 6000, 12000)));
-                cell(1, "Jokes: " + on(o.jokes), () -> o.jokes = !o.jokes);
-                cell(2, "Mock theft: " + on(o.theft), () -> o.theft = !o.theft);
-                cell(3, "Tomatoes: " + on(o.tomatoes), () -> o.tomatoes = !o.tomatoes);
-                cell(4, "Teasing: " + on(o.insults), () -> o.insults = !o.insults);
+                cell(7, "Jokes: " + on(o.jokes), () -> o.jokes = !o.jokes);
             }
             case 3 -> {
+                cell(0,"Voice: "+on(o.voice),()->o.voice=!o.voice);
+                cell(1,"Test voice / Retry",()->{
+                    if(o.voice && !o.quiet && o.volume>0) Antonio.audio("Hola, soy Antonio.",o.speed);
+                    else Antonio.voiceStatus="Enable voice and volume, turn quiet off";
+                });
+                cell(2,"Codex: "+on(o.codex),()->{
+                    o.codex=!o.codex;
+                    if(!o.codex){o.assessment=false;Antonio.connection="Offline";}
+                });
+                cell(3,"Test connection",Antonio::probe);
+                cell(4,"Send free text: "+on(o.assessment),()->o.assessment=o.codex && !o.assessment);
+                cell(5,"Call limit: "+o.budget,()->o.budget=next(o.budget,List.of(0,2,5,10,25)));
+            }
+            case 2 -> {
                 for (int i = 0; i < 8 && first + i < words.size(); i++) {
                     var w = words.get(first + i);
                     cell(i, (o.pins.contains(w.id()) ? "[x] " : "[ ] ") + w.en(), () -> {
@@ -117,8 +121,19 @@ final class SettingsScreen extends Screen {
 
     @Override public void render(DrawContext context, int mouseX, int mouseY, float delta) {
         super.render(context, mouseX, mouseY, delta);
+        if(page==3){
+            int calls=VecinoClient.lesson==null?0:VecinoClient.lesson.calls;
+            String[] notes={
+                Antonio.voiceStatus,
+                (options.codex?Antonio.connection:"Offline")+" · "+calls+"/"+options.budget+" calls this visit",
+                "Codex sends lesson context and actions online.",
+                "Free text also sends replies. Usage limits apply."
+            };
+            for(int i=0;i<notes.length;i++)
+                context.drawCenteredTextWithShadow(textRenderer,notes[i],width/2,y+88+10*i,0xffe6bb);
+        }
         String header = options.saveFailed ? "Settings unavailable - check backup" :
-                options.model.equals("hosted") ? "Hosted AI may share data and incur costs" : title.getString();
+                title.getString();
         context.drawCenteredTextWithShadow(textRenderer, header, width / 2, y - 14, 0xffffff);
     }
 

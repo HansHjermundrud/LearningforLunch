@@ -16,7 +16,7 @@ class WorkerTests(unittest.TestCase):
         self.root = Path(temp.name)
         self.bank = self.root / "words.json"
         self.bank.write_text(json.dumps([dict(id="torch", en="torch", es="antorcha",
-                                              aliases=["la antorcha"], example="Trae una antorcha.")]))
+                                              aliases=["la antorcha", "una antorcha"], example="Trae una antorcha.")]))
         self.req = dict(v=1, profile=str(uuid4()), session=str(uuid4()), word="torch")
         self.date = "2026-04-12"
 
@@ -25,10 +25,110 @@ class WorkerTests(unittest.TestCase):
             return run(dict(self.req, id=str(uuid4()), action=action, **kw), self.root, self.bank)
 
     def test_preview_counts_as_help(self):
-        question = self.call("ask", exposed=True)
+        question = self.call("ask", rev=0, exposed=True)
         result = self.call("answer", pending=question["pending"], rev=question["rev"], answer="antorcha")
         self.assertEqual(result["quality"], 2)
         self.assertFalse(result["independent"])
+        with self.assertRaises(ValueError):
+            self.call("ask", rev=0)
+
+    def submit(self, q, answer, **kw):
+        return self.call("answer", pending=q["pending"], rev=q["rev"], answer=answer, **kw)
+
+    def deck(self):
+        state = self.root / self.req["profile"] / "state"
+        return json.loads((state / "deck.json").read_text("utf-8"))["cards"]
+
+    def test_guided_practice_preserves_schedule_and_replays(self):
+        import subprocess
+        import sys
+        words = json.loads(self.bank.read_text("utf-8"))
+        words.append(dict(id="stone", en="stone", es="piedra", example="Es de piedra."))
+        self.bank.write_text(json.dumps(words), "utf-8")
+        for day in ("01", "02"):
+            self.date = "2026-04-" + day
+            self.req["session"] = str(uuid4())
+            result = self.submit(self.call("ask"), "Necesito una antorcha.")
+            self.assertEqual(result["quality"], 5)
+        self.assertEqual(result["levels"]["torch"], 2)
+        practice = self.call("ask")
+        guided = self.submit(practice, "la antorcha", exposed=True)
+        self.assertEqual(guided["quality"], 2)
+        self.assertEqual(guided["levels"]["torch"], 2)
+        self.assertEqual(self.submit(practice, "la antorcha", exposed=True), guided)
+        card, = self.deck()
+        self.assertEqual((card["due"], card["reps"], card["lapses"]), ("2026-04-08", 2, 0))
+        self.assertEqual([h["q"] for h in card["history"]], [5, 5, 2])
+        self.assertTrue(card["history"][-1]["guided_practice"])
+        profile = self.root / self.req["profile"]
+        subprocess.run([sys.executable, "-B", "-X", "utf8", "scripts/srs.py", "replay", card["id"]],
+                       env=dict(os.environ, CLAUDE_PROJECT_DIR=str(profile), LEARN_NOW="2026-04-02T12:00:00Z"),
+                       cwd=profile, capture_output=True, timeout=20, check=True)
+        self.assertEqual(self.deck()[0]["due"], "2026-04-08")
+        self.submit(self.call("ask"), "piedra")
+        self.assertEqual((self.deck()[0]["lapses"], self.deck()[0]["due"]), (1, "2026-04-03"))
+
+    def use_words(self):
+        self.bank.write_text(json.dumps([
+            dict(id="wood", en="wood", es="madera", aliases=["la madera"], example="Corta madera."),
+            dict(id="stone", en="stone", es="piedra", aliases=["la piedra"], example="Es de piedra."),
+        ]), encoding="utf-8")
+
+    def test_opportunity_repair_transfer_and_privacy(self):
+        self.use_words()
+        sync = self.call("sync")
+        req = dict(fact="log", live=True, rev=sync["rev"])
+        with patch("worker.worker.generate", return_value=None) as model:
+            first = self.call("opportunity", **req)
+            self.assertFalse(first["live"])
+            self.assertNotIn("madera", str(first))
+            self.assertEqual(first, self.call("opportunity", **req))
+            self.assertEqual(model.call_count, 1)
+        with patch("worker.worker.assess") as assessor:
+            retry = self.submit(first, "I meant that one")
+            self.assertTrue(retry["clarify"])
+            self.assertEqual(retry["pending"], first["pending"])
+            self.assertFalse(self.deck())
+            assessor.assert_not_called()
+        miss = self.submit(first, "piedra")
+        self.assertIn("Piedra is stone", miss["message"])
+        self.assertIn("Madera is wood", miss["message"])
+        with patch("worker.worker.generate", return_value=dict(
+                prompt="A carpenter wants wood. What is the Spanish word?", hint="Think of planks.")) as model:
+            with self.assertRaises(ValueError):
+                self.call("opportunity", **req)
+            repair = self.call("opportunity", fact="log", live=True, rev=miss["rev"])
+            model.assert_called_once()
+            self.assertEqual(model.call_args.args[5], ["fail"])
+            self.assertNotIn(self.req["profile"], str(model.call_args))
+            self.assertEqual(self.call("sync"), repair)
+            self.assertNotEqual(first["question"], repair["question"])
+        self.submit(repair, "madera")
+        transfer = self.call("opportunity", fact="log")
+        self.assertEqual(transfer["mode"], "request")
+        self.assertTrue(self.submit(transfer, "madera")["clarify"])
+        passed = self.submit(transfer, "¿Me das la madera, por favor?")
+        self.assertEqual(passed["result"], "pass")
+        self.assertEqual({c["check"] for c in self.deck()}, {"wood/name", "wood/request"})
+
+    def test_opt_in_assessment_and_stale_pending(self):
+        self.use_words()
+        q = self.call("opportunity", fact="log")
+        with patch("worker.worker.assess", side_effect=[None, "pass"]) as model:
+            self.assertTrue(self.submit(q, "Quisiera más madera", live=True, assessment=True)["clarify"])
+            self.assertTrue(self.submit(q, "Quisiera más madera", live=True, assessment=True)["live"])
+            self.assertEqual(model.call_count, 2)
+        self.assertEqual(len(self.deck()[0]["history"]), 1)
+
+    def test_offline_repair_after_confusion(self):
+        self.use_words()
+        first = self.call("opportunity", fact="log")
+        self.submit(first, "piedra")
+        repair = self.call("opportunity", fact="log")
+        self.assertIn("tree", repair["question"])
+        self.assertNotIn("madera", str(repair))
+        self.assertEqual(self.submit(repair, "Necesito madera.")["result"], "pass")
+        self.assertEqual(len(self.deck()[0]["history"]), 2)
 
     def test_assisted_retry_due_isolation(self):
         ask = self.call("ask")

@@ -16,7 +16,7 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 
 def runtimeFiles = fileTree('..') {
-    include 'worker/worker.py', 'worker/voice.py', 'worker/README.md', 'dashboard/bridge.py',
+    include 'worker/worker.py', 'worker/voice.py', 'worker/codex_tutor.py', 'dashboard/bridge.py',
             'scripts/state.py', 'scripts/srs.py', 'scripts/learnlib.py'
 }
 def indexFile = layout.buildDirectory.file('generated/runtime/index.txt')
@@ -63,12 +63,12 @@ processResources {
     }
 }
 
-tasks.register('validateVillage', Exec) {
+tasks.register('validateAntonioContent', Exec) {
     workingDir rootDir.parentFile
     commandLine System.getenv('VECINO_PYTHON') ?: (File.separator == '\\' ? 'python.exe' : 'python3'),
-            'scripts/tests/test_village_content.py'
+            'scripts/tests/test_antonio_content.py'
 }
-check.dependsOn validateVillage
+check.dependsOn validateAntonioContent
 
 sourceSets {
     gametest {
@@ -93,12 +93,14 @@ loom {
     }
 }
 
+def clientCheckDir = "build/check-${UUID.randomUUID()}/client-check"
 loom.runs {
     clientCheck {
         client()
         source sourceSets.gametest
-        runDir 'build/client-check'
+        runDir clientCheckDir
         vmArg '-Dvecino.clientCheck=true'
+        if (project.hasProperty('compatCheck')) vmArg '-Dvecino.compatCheck=true'
     }
 }
 
@@ -111,7 +113,16 @@ tasks.register('verifyPackage', Exec) {
 // Fresh test installation only. Never change a player's options.
 tasks.named('runClientCheck') {
     doFirst {
-        def options = file('build/client-check/options.txt')
+        def options = file("${clientCheckDir}/options.txt")
+        if (project.hasProperty('compatCheck')) {
+            def fixture = file('build/compat-fixture')
+            if (!new File(fixture, 'level.dat').isFile()) throw new GradleException("Missing disposable compatibility fixture")
+            project.copy {
+                from fixture
+                into file("${clientCheckDir}/saves/Compatibility")
+                exclude 'session.lock'
+            }
+        }
         if (!options.exists()) {
             options.parentFile.mkdirs()
             options.text = 'version:3955\nonboardAccessibility:false\npauseOnLostFocus:false\nrenderDistance:4\nsimulationDistance:5\n'
