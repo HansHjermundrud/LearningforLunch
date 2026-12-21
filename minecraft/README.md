@@ -1,5 +1,7 @@
 # Antonio for Minecraft Java 1.21.1
 
+See the [Stage 2B setup and configuration guide](../docs/spain/ANTONIO-PLAYTEST.md) and [test report](../docs/spain/ANTONIO-TESTS.md).
+
 Antonio is a client-side Spanish tutor for singleplayer. The development branch keeps the mod ID and private profile directory `vecino` for continuity. The mod adds no items, blocks, recipes, entities, trades or world generation.
 
 **Existing modded worlds can lose items.** On a disposable copy of an earlier test world, Minecraft kept the villagers and skipped unregistered item stacks and trades. After saving, the missing item references were gone from level.dat. Keep the original world and its compatible installation together. Never open your only copy with this build.
@@ -13,7 +15,7 @@ Antonio is a client-side Spanish tutor for singleplayer. The development branch 
 ## Play
 
 - **J** shows the latest phrase and English translation. Use the arrows to browse recent phrases. Replay and Slow require active speech. J or Escape closes the card.
-- **R** answers a pending question or opens a due review. Answer in Spanish or request a hint. Escape or Later preserves the question. The game keeps running.
+- **R** resumes a pending question or opens ungraded chat with a Review button when due. Answer in Spanish or request a hint. Escape or Later preserves the question. The game keeps running.
 - **K** toggles quiet mode. Remap the controls in Minecraft's Controls menu. The pause menu opens Spanish settings for learning, Antonio, pinned translations, speech and Codex.
 - Chopping wood, placing a torch, opening a chest, eating bread and mining stone can prompt a phrase after a safe moment. Questions wait before testing recall. Assistance counts separately from independent evidence. Labels can progress from English to bilingual to Spanish. Names you gave items stay intact.
 

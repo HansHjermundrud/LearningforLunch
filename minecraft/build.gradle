@@ -93,6 +93,7 @@ loom {
     }
 }
 
+// Isolate every automated launch from other test worlds and profiles.
 def clientCheckDir = "build/check-${UUID.randomUUID()}/client-check"
 loom.runs {
     clientCheck {
@@ -104,6 +105,11 @@ loom.runs {
         if (project.hasProperty('loopCheck')) vmArg '-Dvecino.loopCheck=true'
         if (project.hasProperty('restartFrom')) vmArg '-Dvecino.restartCheck=true'
         if (project.hasProperty('afterHint')) vmArg '-Dvecino.afterHint=true'
+        if (project.hasProperty('scenarioCheck')) vmArg '-Dvecino.scenarioCheck=true'
+        if (project.hasProperty('naturalCheck')) {
+            vmArg '-Dvecino.naturalCheck=true'
+            vmArg "-Dvecino.naturalSeed=${project.findProperty('naturalSeed') ?: '1'}"
+        }
         if (project.hasProperty('compatCheck')) vmArg '-Dvecino.compatCheck=true'
     }
 }

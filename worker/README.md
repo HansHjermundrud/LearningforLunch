@@ -1,5 +1,7 @@
 # Antonio's local lesson worker
 
+The persistent entry point is `bridge.py`. It accepts compact JSON lines, binds to a single profile and visit, and uses one lesson worker while the reader handles cancellations. The [playtest guide](../docs/spain/ANTONIO-PLAYTEST.md) covers authentication, request limits and read-only profile links.
+
 The game uses Python 3.12 and one private profile per learner. The worker reads a bounded JSON request from standard input, uses the shared Learning for Lunch engine through the local bridge and returns JSON. No listening server is required. The profile stores attempts, assistance, pending work and review dates outside the world. Preserve the entire instance's vecino directory. Never merge profiles or copy terminal learner data into a game profile. If a save fails, close the game and make a backup before diagnosing recovery.
 
 ## Optional speech
@@ -14,4 +16,4 @@ With consent, a question sends the action category, target concept, English obje
 
 ## Test
 
-From the repository root run `python -m unittest worker.test_worker worker.test_voice worker.test_codex_tutor -v`. Test profiles are disposable. Provider fixtures exercise the protocol without claiming a live model connection.
+From the repository root run `python -m unittest discover -s worker -t . -v`. Test profiles are disposable. Provider fixtures exercise the protocol without claiming a live model connection.

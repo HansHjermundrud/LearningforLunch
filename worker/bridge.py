@@ -1,7 +1,9 @@
 """Private sequential JSON-lines lesson bridge. One process per Minecraft session."""
 import json
 from pathlib import Path
+from queue import Queue
 import re
+import threading
 import sys
 import time
 
@@ -40,58 +42,152 @@ def chat(req, snapshot, send):
                 "Chat unavailable. Check Codex, free text consent and your call limit.")
 
 
+class Cancelled(Exception):
+    pass
+
+
+class Opportunity:
+    """Serialize cancellation against the point of submitting the ask command."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.cancelled = self.committed = False
+        self.server = None
+
+    def check(self):
+        with self.lock:
+            if self.cancelled:
+                raise Cancelled()
+
+    def before_ask(self):
+        with self.lock:
+            if self.cancelled:
+                raise Cancelled()
+            self.committed = True
+
+    def cancel(self):
+        with self.lock:
+            if self.committed or self.cancelled:
+                return
+            self.cancelled = True
+            if self.server is not None:
+                self.server.close()
+
+
+def process(req, profiles, bank, server, binary, env, guard):
+    response = dict(v=1, id=req["id"], ok=False, submitted=False)
+
+    def send(fields, instruction, data, deadline):
+        guard.check()
+        if not binary:
+            return None
+        tone = req.get("personality")
+        if tone not in ("calm", "friendly", "playful"):
+            tone = "friendly"
+        instruction += " Use a " + tone + " tone."
+        if not req.get("jokes"):
+            instruction += " Avoid teasing and jokes."
+        payload = dict(data, recentEvents=context(req))
+        try:
+            result = server.request(fields, instruction, payload, deadline)
+        finally:
+            response["submitted"] = server.submitted
+            guard.check()
+        if (not server.submitted and server.status == "connection_failure"
+                and time.time()*1000 < deadline):
+            login = codex_tutor.login_status(binary, env)
+            guard.check()
+            if login == "chatgpt":
+                response["submitted"] = True
+                result = codex_tutor.request(fields, instruction, payload, deadline)
+                guard.check()
+                if result:
+                    server.status = "live"
+            else:
+                server.status = login
+        return result
+
+    send.before_ask = guard.before_ask
+    try:
+        with guard.lock:
+            guard.server = server
+        guard.check()
+        if req["action"] == "probe":
+            ready = send({"reply": ["ready"]}, "Return ready.", {}, time.time()*1000+46000)
+            response.update(ok=bool(ready))
+        elif req["action"] == "chat":
+            snapshot = run(dict(req, action="sync"), profiles, bank)
+            response.update(chat(req, snapshot, send))
+        else:
+            response.update(run(req, profiles, bank, transport=send))
+        guard.check()
+    except Cancelled:
+        # A control line has no separate response. Reconcile the original ID
+        # with a fresh snapshot even if the abandoned model deadline expired.
+        sync = dict(req, action="sync")
+        sync.pop("deadline", None)
+        response.update(run(sync, profiles, bank))
+    finally:
+        with guard.lock:
+            guard.server = None
+    response["status"] = server.status
+    return response
+
+
 def serve(profiles, bank):
     binary, env = codex_tutor.installation()
     identity = None
-    with AppServer(binary, env) as server:
+    jobs = Queue(maxsize=16)
+    pending = {}
+    lock = threading.Lock()
+
+    def work():
+        with AppServer(binary, env) as server:
+            while (job := jobs.get()) is not None:
+                req, guard = job
+                try:
+                    response = process(req, profiles, bank, server, binary, env, guard)
+                except Exception:
+                    response = dict(v=1, id=req["id"], ok=False, submitted=False,
+                                    status="connection_failure")
+                with lock:
+                    pending.pop(req["id"], None)
+                print(json.dumps(response), flush=True)
+
+    # Keep the main thread reading controls while only one worker owns the
+    # lesson state. EOF drains accepted work, including a one-shot invocation.
+    worker = threading.Thread(target=work, name="Antonio lessons")
+    worker.start()
+    try:
         while line := sys.stdin.buffer.readline(16385):
             if len(line) > 16384 or not line.endswith(b"\n"):
                 return
-            response = dict(v=1, ok=False, submitted=False)
             try:
                 req = json.loads(line)
-                response["id"] = req["id"]
+                if isinstance(req, dict) and set(req) == {"cancel"}:
+                    with lock:
+                        target = pending.get(req["cancel"])
+                    if target is not None:
+                        target.cancel()
+                    continue
                 current = req["profile"], req["session"]
+                if not isinstance(req["id"], str):
+                    return
                 if identity is None:
                     identity = current
                 if current != identity:
                     return
-                def send(fields, instruction, data, deadline):
-                    if not binary:
-                        return None
-                    tone = req.get("personality")
-                    if tone not in ("calm", "friendly", "playful"):
-                        tone = "friendly"
-                    instruction += " Use a " + tone + " tone."
-                    if not req.get("jokes"):
-                        instruction += " Avoid teasing and jokes."
-                    payload = dict(data, recentEvents=context(req))
-                    result = server.request(fields, instruction, payload, deadline)
-                    response["submitted"] = server.submitted
-                    if (not server.submitted and server.status == "connection_failure"
-                            and time.time()*1000 < deadline):
-                        login = codex_tutor.login_status(binary, env)
-                        if login == "chatgpt":
-                            response["submitted"] = True
-                            result = codex_tutor.request(fields, instruction, payload, deadline)
-                            if result:
-                                server.status = "live"
-                        else:
-                            server.status = login
-                    return result
-
-                if req["action"] == "probe":
-                    ready = send({"reply": ["ready"]}, "Return ready.", {}, time.time()*1000+46000)
-                    response.update(ok=bool(ready))
-                elif req["action"] == "chat":
-                    snapshot = run(dict(req, action="sync"), profiles, bank)
-                    response.update(chat(req, snapshot, send))
-                else:
-                    response.update(run(req, profiles, bank, transport=send))
-                response["status"] = server.status
-            except Exception:
-                response["status"] = "connection_failure"
-            print(json.dumps(response), flush=True)
+                guard = Opportunity()
+                if req["action"] == "opportunity":
+                    with lock:
+                        if req["id"] in pending:
+                            return
+                        pending[req["id"]] = guard
+                jobs.put((req, guard))
+            except (ValueError, KeyError, TypeError):
+                return
+    finally:
+        jobs.put(None)
+        worker.join()
 
 
 if __name__ == "__main__":

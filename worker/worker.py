@@ -153,8 +153,14 @@ class Lesson:
         history = [a for a in self.attempts if a["node"] == key]
         selected = self.data["due"]["selected"]
         due = any(c["node"] == key and c["id"] in selected for c in self.data["cards"])
+        recent = [a for a in self.attempts[-16:] if a["node"] in self.words]
         return dict(history=[{k: a.get(k) for k in fields} for a in history[-5:]],
-                    due=due, assisted=bool(assisted))
+                    due=due, assisted=bool(assisted),
+                    this_session=[a["node"] for a in recent if a.get("note") == self.session][-5:],
+                    previous=[a["node"] for a in recent if a.get("note") != self.session][-5:],
+                    review=[c["node"] for c in self.data["cards"]
+                            if c["id"] in selected and c["node"] in self.words][:5],
+                    weaknesses=[a["node"] for a in recent if a["result"] != "pass"][-4:])
 
     def ask(self, req):
         ambient = req["action"] == "opportunity"
@@ -229,6 +235,8 @@ class Lesson:
         required = [word["es"]] + ([mode] if mode != "name" else [])
         # The immutable inline check carries the exact prompt, accepted forms,
         # skill and provenance across restarts, even after a word bank update.
+        if ambient and hasattr(self.transport, "before_ask"):
+            self.transport.before_ask()
         self.write(["ask", key, "--check", mode, "--kind", kind, "--adhoc"],
                    dict(type="short", question=prompt, answer=word["es"], required=required,
                         accepted=aliases, hints=[hint], live=live, exposed=req.get("exposed") is True,
@@ -283,6 +291,7 @@ class Lesson:
         return None, "Could you rephrase that? No grade yet.", False
 
     def handle(self, req):
+        self.session = req["session"]
         action = req["action"]
         message, attempt = "", {}
         p = self.pending

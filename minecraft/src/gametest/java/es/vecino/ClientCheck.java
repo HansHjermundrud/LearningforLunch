@@ -23,6 +23,8 @@ public final class ClientCheck implements ClientModInitializer {
     private final String name = "Antonio-" + UUID.randomUUID();
     private final SurvivalCheck survival = new SurvivalCheck();
     private final RestartCheck restart = new RestartCheck();
+    private final ScenarioCheck scenario = Boolean.getBoolean("vecino.scenarioCheck") ? new ScenarioCheck() : null;
+    private final NaturalCheck natural = Boolean.getBoolean("vecino.naturalCheck") ? new NaturalCheck() : null;
     private int ticks;
     private boolean opened;
     private boolean checked;
@@ -34,7 +36,7 @@ public final class ClientCheck implements ClientModInitializer {
     }
 
     private void tick(MinecraftClient c) {
-        if (++ticks > 5500) throw new AssertionError("Client test timeout on " + c.currentScreen);
+        if (++ticks > (natural == null ? 5500 : 12000)) throw new AssertionError("Client test timeout on " + c.currentScreen);
         if (ticks == 1) {
             var root = c.runDirectory.toPath().toAbsolutePath().normalize();
             if (!root.endsWith("client-check") || !root.getParent().getFileName().toString().startsWith("check-")
@@ -61,10 +63,15 @@ public final class ClientCheck implements ClientModInitializer {
             CreateWorldScreen.create(c, c.currentScreen);
         } else if (c.currentScreen instanceof CreateWorldScreen create) {
             create.getWorldCreator().setWorldName(name);
-            create.getWorldCreator().setSeed("12345");
+            create.getWorldCreator().setSeed(natural == null ? "12345" : System.getProperty("vecino.naturalSeed", "1"));
             if (!name.equals(create.getWorldCreator().getWorldDirectoryName()))
                 throw new AssertionError("Expected unique world");
             create.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0);
+        } else if (scenario != null) {
+            if(scenario.finished()) c.scheduleStop();
+            else scenario.tick(c);
+        } else if (natural != null) {
+            natural.tick(c, name);
         } else if (survival.finished()) {
             if (!Boolean.getBoolean("vecino.compatCheck")) {
                 c.scheduleStop();

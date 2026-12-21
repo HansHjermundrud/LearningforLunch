@@ -64,3 +64,9 @@ Automated Fabric client with an independent disposable profile, staged oak log a
 ## 2B.5 verified on 2026-12-21
 
 The first new client process restored the wood level and the exact pending request, used Hint and exited. The second process restored the same request. A real Codex assessment of “¿Me das un poco de madera, por favor?” passed and LFL capped quality at 2 with independent=false. Both launches used copies of disposable worlds and profiles. See .devtools/restart1.log and .devtools/restart2.log. This verifies full process restarts within a day. Multi-day scheduling is covered separately with simulated dates.
+
+## 2B.6 verified for private playtesting
+
+On 2026-12-21 an automated survival client walked to a naturally generated tree on seed 1 and completed seven signed-in Codex turns including an incorrect word, correction, clarification and a polite request. Earlier 2B.4–5 verification is in 0e563bb. After cancellation and context summary changes, a fresh live client repeated the independent sentence and adaptive transfer. The exact packaged Python runtime also passed a live translation and torch prompt. Additional staged client runs verified zero budget, combat interruption, stone and torch actions. Local logs are natural1.log, finalLoop2.log, combatB.log and stageBfinal.log in .devtools.
+
+Read ANTONIO-PLAYTEST.md for installation and limitations and ANTONIO-TESTS.md for the scenario matrix. Private outputs are Spanish-Mod-2B.zip and Spanish-Mod-2B/ at the project root. They include private artwork and must stay outside Git. No human testing was performed. The next action is owner playtesting. No Stage 2C work.

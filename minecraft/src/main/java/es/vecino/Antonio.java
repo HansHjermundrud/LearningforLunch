@@ -64,7 +64,10 @@ final class Antonio {
         String fact=context.tick(c,ticks);
         if(!fact.isEmpty()){
             if(followUp && practice!=null && !practice.fact().equals(fact)) practice=null;
-            if(!inFlight.isEmpty() && !inFlight.equals(fact)) obsolete=true;
+            if(!inFlight.isEmpty() && !inFlight.equals(fact)){
+                obsolete=true;
+                lesson.cancelOpportunity();
+            }
             if(ticks>=next && !lesson.busy && !lesson.pending() && practice==null){
                 for(var line:lines) if(line.fact().equals(fact)){
                     queued=line;
@@ -75,6 +78,10 @@ final class Antonio {
         }
         if(!opts.history && history.size()>1) history.subList(1,history.size()).clear();
         if(opts.quiet || opts.frequency==0 || danger(c) || opts.saveFailed){
+            if(!inFlight.isEmpty()){
+                obsolete=true;
+                lesson.cancelOpportunity();
+            }
             queued=practice=null;safe=0;return true;
         }
         if(queued!=null && ticks>expires) queued=null;

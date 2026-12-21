@@ -28,6 +28,8 @@ final class Lessons {
     volatile long latencyMs;
     List<String> context=List.of();
     private volatile Process bridge;
+    private volatile UUID opportunity, cancelled;
+    private final Object writerLock = new Object();
     private volatile boolean closed;
     private BufferedReader reader;
 
@@ -48,8 +50,24 @@ final class Lessons {
         }
     }
     void close() {
+        cancelOpportunity();
         closed=true;
         CompletableFuture.runAsync(this::stopBridge);
+    }
+    void cancelOpportunity(){
+        UUID id=opportunity;
+        if(id==null || id.equals(cancelled)) return;
+        cancelled=id;
+        CompletableFuture.runAsync(()->{
+            synchronized(writerLock){
+                if(!id.equals(opportunity) || bridge==null) return;
+                try {
+                    var out=bridge.getOutputStream();
+                    out.write(("{\"cancel\":\""+id+"\"}\n").getBytes(UTF_8));
+                    out.flush();
+                } catch(IOException ignored) { /* The bridge closed with the session. */ }
+            }
+        });
     }
 
     private CompletableFuture<JsonObject> exchange(Map<String,Object> payload) {
@@ -60,6 +78,8 @@ final class Lessons {
             payload.put("jokes",opts.jokes);
         }
         boolean live=Boolean.TRUE.equals(payload.get("live"));
+        UUID id=(UUID)payload.get("id");
+        if("opportunity".equals(payload.get("action"))) opportunity=id;
         if(live) status="connecting";
         // Settings use pretty printing. The bridge requires exactly one line per request.
         String line=JSON.toJsonTree(payload).toString()+"\n";
@@ -78,9 +98,15 @@ final class Lessons {
                     reader=bridge.inputReader(UTF_8);
                 }
                 if(closed) throw new CancellationException();
-                var out=bridge.getOutputStream();
-                out.write(line.getBytes(UTF_8));
-                out.flush();
+                synchronized(writerLock){
+                    if(id.equals(cancelled)) {
+                        payload.put("action","sync");
+                        payload.put("live",false);
+                    }
+                    var out=bridge.getOutputStream();
+                    out.write((id.equals(cancelled)?JSON.toJsonTree(payload)+"\n":line).getBytes(UTF_8));
+                    out.flush();
+                }
                 var input=reader;
                 String result=CompletableFuture.supplyAsync(()->{
                     try { return input.readLine(); }
@@ -100,6 +126,8 @@ final class Lessons {
                 bridge=null;
                 status="connection_failure";
                 throw new CompletionException(e);
+            } finally {
+                if(id.equals(opportunity)) opportunity=null;
             }
         },queue);
     }
