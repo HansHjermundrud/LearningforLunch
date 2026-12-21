@@ -83,7 +83,7 @@ final class SettingsScreen extends Screen {
                 cell(1, "Side: " + (o.left ? "left" : "right"), () -> o.left = !o.left);
                 cell(2, "Portrait: " + o.size + " px", () -> o.size = next(o.size, List.of(48, 72, 96, 120)));
                 cell(3, "Duration: " + o.duration / 20 + " s", () ->
-                        o.duration = next(o.duration, List.of(60, 120, 200, 300)));
+                        o.duration = next(o.duration, List.of(60, 120, 200, 300, 600)));
                 cell(4, "Voice: " + on(o.voice), () -> o.voice = !o.voice);
                 cell(5, "Volume: " + o.volume + "%", () -> o.volume = (o.volume + 10) % 110);
                 cell(6, "Speech speed: " + o.speed, () -> o.speed = o.speed == 3 ? -3 : o.speed + 1);
@@ -101,7 +101,7 @@ final class SettingsScreen extends Screen {
                 });
                 cell(3,"Test connection",Antonio::probe);
                 cell(4,"Send free text: "+on(o.assessment),()->o.assessment=o.codex && !o.assessment);
-                cell(5,"Call limit: "+o.budget,()->o.budget=next(o.budget,List.of(0,2,5,10,25)));
+                cell(5,"Call limit: "+o.budget,()->o.budget=next(o.budget,List.of(0,2,5,10,25,50,100,250,500,1000)));
             }
             case 2 -> {
                 for (int i = 0; i < 8 && first + i < words.size(); i++) {

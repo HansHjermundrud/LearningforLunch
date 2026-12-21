@@ -17,10 +17,13 @@ final class Lessons {
             Thread.ofPlatform().daemon().name("Antonio voice").factory());
     private static Path runtime;
     final UUID profile, session = UUID.randomUUID();
+    record Progress(int attempts,int independent,int assisted,int practiced,int visit,
+                    String lastWord,String lastMode,String lastResult,boolean lastIndependent,String nextMode) {}
     record Reply(boolean ok, int v, UUID id, int rev, String pending, String word, String message,
                  Map<String,Integer> levels, List<String> due, String result, int quality, boolean independent,
-                 String question, String mode, boolean live, boolean clarify) {}
-    Reply state = new Reply(true,1,null,0,"","","",Map.of(),List.of(),"",0,false,"","",false,false);
+                 String question, String mode, boolean live, boolean clarify,Progress progress) {}
+    Reply state = new Reply(true,1,null,0,"","","",Map.of(),List.of(),"",0,false,"","",false,false,
+            new Progress(0,0,0,0,0,"","","",false,"name"));
     boolean busy;
     private final Map<String,Long> exposed=new HashMap<>();
     volatile int calls;

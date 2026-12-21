@@ -103,6 +103,7 @@ loom.runs {
         vmArg '-Dvecino.clientCheck=true'
         if (project.hasProperty('liveCheck') || project.hasProperty('loopCheck')) vmArg '-Dvecino.liveCheck=true'
         if (project.hasProperty('loopCheck')) vmArg '-Dvecino.loopCheck=true'
+        if (project.hasProperty('wordCheck')) vmArg '-Dvecino.wordCheck=true'
         if (project.hasProperty('restartFrom')) vmArg '-Dvecino.restartCheck=true'
         if (project.hasProperty('afterHint')) vmArg '-Dvecino.afterHint=true'
         if (project.hasProperty('scenarioCheck')) vmArg '-Dvecino.scenarioCheck=true'

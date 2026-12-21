@@ -25,7 +25,8 @@ import static es.vecino.VecinoClient.*;
 final class SurvivalCheck {
     private final boolean live = Boolean.getBoolean("vecino.liveCheck");
     private final boolean loop = live && Boolean.getBoolean("vecino.loopCheck");
-    private static final String RESPONSE = "Para fabricar una mesa necesito madera.";
+    private static final String RESPONSE = Boolean.getBoolean("vecino.wordCheck")
+            ? "madera" : "Para fabricar una mesa necesito madera.";
     private int visibleTicks;
     private int step, ticks, rev;
     private long chopped;
@@ -61,11 +62,22 @@ final class SurvivalCheck {
 
     boolean finished() { return step == 16; }
 
+    private static void checkProgress(boolean success, int visit) {
+        var p = lesson.state.progress();
+        check(p.attempts() == 1 && p.practiced() == 1 && p.visit() == visit
+                && p.assisted() == 0 && p.independent() == (success ? 1 : 0),
+                "Progress counts inconsistent with the single attempt");
+        check("wood".equals(p.lastWord()) && "name".equals(p.lastMode())
+                && (success ? "pass" : "fail").equals(p.lastResult())
+                && (success ? "request" : "name").equals(p.nextMode()), "Progress objective mismatch");
+        if (success) check(p.lastIndependent(), "Missing independent credit");
+    }
+
     private CompletableFuture<Boolean> mined;
 
     void tick(MinecraftClient c, String name) {
         if (++ticks < 6 || c.getOverlay() != null) return;
-        if (step != 12 && (lesson == null || c.player == null)) return;
+        if (step != 12 && step != 22 && (lesson == null || c.player == null)) return;
         if (ticks % 300 == 0)
             System.out.println("Survival waiting phase " + step + " tick " + ticks + " target " + target);
         switch (step) {
@@ -171,6 +183,10 @@ final class SurvivalCheck {
                         && !c.options.hudHidden && c.currentScreen == null, "Missing feedback on HUD");
                 if (++visibleTicks < 10) return;
                 visibleTicks = 0;
+                checkProgress(true, 1);
+                check(Antonio.progress.contains("Correct") && Antonio.progress.endsWith("Saved")
+                          && caption.startsWith(Antonio.progress) && caption.contains("Next: Ask for it"),
+                        "Missing live progress and transfer notice");
                 capture(c, name, "live-feedback");
                 System.out.printf("Live independent pass: response=%s feedback=%s%n", RESPONSE, reply.message());
                 advance();
@@ -202,9 +218,10 @@ final class SurvivalCheck {
                 var buttons = c.currentScreen.children().stream().filter(ButtonWidget.class::isInstance)
                         .map(ButtonWidget.class::cast).toList();
                 check(buttons.stream().map(b -> b.getMessage().getString()).sorted().toList()
-                        .equals(List.of("Replay", "Slow")), "Unexpected card controls");
+                        .equals(List.of("Ask Antonio", "Practice now", "Replay", "Slow")), "Unexpected card controls");
                 capture(c, name, "phrase");
-                check(buttons.stream().noneMatch(b -> b.active), "Muted replay should be disabled");
+                check(buttons.stream().noneMatch(b -> b.active && List.of("Replay","Slow").contains(b.getMessage().getString())),
+                        "Muted replay should be disabled");
                 c.getWindow().setScaleFactor(1);
                 c.currentScreen.resize(c, c.getWindow().getScaledWidth(), c.getWindow().getScaledHeight());
                 advance();
@@ -280,12 +297,65 @@ final class SurvivalCheck {
                 if (lesson.busy || lesson.pending()) return;
                 check(lesson.state.rev() > rev && lesson.state.quality() <= 2, "Expected correction");
                 check(inventory.equals(items(c)), "Answer changed inventory");
+                check(remaining > 0 && !c.options.hudHidden && c.currentScreen == null
+                        && Antonio.progress.contains("Needs practice") && Antonio.progress.endsWith("Saved")
+                        && caption.startsWith(Antonio.progress) && caption.contains(lesson.state.message()),
+                        "Missing correction or saved progress on HUD");
+                if (++visibleTicks < 8) return;
+                checkProgress(false, 1);
                 capture(c, name, "feedback");
+                rev = lesson.state.rev();
+                key(GLFW.GLFW_KEY_J);
+                step = 21;
+                ticks = 0;
+            }
+            case 21 -> {
+                check(c.currentScreen instanceof PhraseCard, "J summary did not open");
+                check(Antonio.progress.contains("Needs practice") && Antonio.progress.endsWith("Saved")
+                        && c.textRenderer.getWidth(Antonio.progress) <= 238, "J summary missing or truncated");
+                check(lesson.state.rev() == rev && !lesson.pending(), "J changed the learning record");
+                check(c.currentScreen.children().stream().anyMatch(child -> child instanceof ButtonWidget b
+                        && b.active && b.getMessage().getString().equals("Ask Antonio")), "Missing chat control");
+                capture(c, name, "progress-summary");
+                c.currentScreen.keyPressed(GLFW.GLFW_KEY_J, 0, 0);
+                check(c.currentScreen == null, "J summary did not close");
                 System.out.println("Survival check passed: staged log, J, R, ignore, escape, reload, answer");
                 c.world.disconnect();
                 c.disconnect();
                 c.setScreen(new TitleScreen());
                 advance();
+            }
+            case 22 -> {
+                if (!(c.currentScreen instanceof TitleScreen) || c.getServer() != null) return;
+                advance();
+                c.createIntegratedServerLoader().start(name, () -> { throw new AssertionError("Progress reload failed"); });
+            }
+            case 23 -> {
+                if (ticks < 60 || lesson.busy || c.currentScreen != null) return;
+                check(profile.equals(opts.profile) && !lesson.pending(), "Lost post-answer profile");
+                checkProgress(false, 0);
+                key(GLFW.GLFW_KEY_J);
+                advance();
+            }
+            case 24 -> {
+                check(c.currentScreen instanceof PhraseCard, "Restored J summary unavailable");
+                capture(c, name, "restored-summary");
+                System.out.println("Saved progress and new visit verified after reopening");
+                c.currentScreen.children().stream().filter(ButtonWidget.class::isInstance)
+                        .map(ButtonWidget.class::cast).filter(b -> b.active && b.getMessage().getString().equals("Practice now"))
+                        .findFirst().orElseThrow().onPress();
+                advance();
+            }
+            case 25 -> {
+                check(ticks < 600, "Practice now did not open an exercise");
+                if(lesson.busy || !(c.currentScreen instanceof AnswerScreen))return;
+                check(lesson.pending() && lesson.state.word().equals("wood"), "Practice missed the repair target");
+                checkProgress(false, 0);
+                System.out.println("Practice now opened a wood repair without changing evidence");
+                c.world.disconnect();
+                c.disconnect();
+                c.setScreen(new TitleScreen());
+                step = 16;
             }
         }
     }

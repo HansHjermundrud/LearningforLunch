@@ -1,5 +1,11 @@
 # Stage 2B development log
 
+## December 21 playtest follow-up
+
+The J panel now reads totals, last outcome and skill progression from LFL attempts. R distinguishes ungraded chat from an active exercise. First crafts use per-world vanilla statistics. The animated HUD stays visible through ordinary movement and separates assessment feedback from the saved outcome. The local cap defaults to 1,000 with live access still opt-in.
+
+Local disposable test logs under .devtools include craft3.log (staged combat, sprint jump, first craft, J), progresslive.log (authenticated one-word recall and automatic request), progressfull.log (offline recovery, Practice now, build, package and two server tests). The chat equation follow-up uses eqBuild.log and workerFinalEq.log. The private launcher remains Play Spanish Minecraft.cmd. Continue owner testing in 2B.
+
 ## 2B.1 verified on the Windows desktop
 
 Work on spanish-minecraft-mod only. Local recovery branch recovery/antonio-2b-0bd8b83 preserves the Stage 2A baseline. No new Minecraft release. The existing game still uses the Stage 2A worker.

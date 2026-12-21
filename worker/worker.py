@@ -78,6 +78,36 @@ def levels(attempts, threshold):
     return result
 
 
+def next_skill(history):
+    latest = {}
+    for attempt in history:
+        skill = attempt["check"]
+        # Extra guided practice doesn't undo an independent success before review.
+        if (attempt.get("kind") == "practice" and not attempt["independent"]
+                and latest.get(skill, {}).get("independent") and latest[skill]["result"] == "pass"):
+            continue
+        latest[skill] = attempt
+    for skill in ("name", "request", "explain"):
+        last = latest.get(skill)
+        if not last or last["result"] != "pass" or not last["independent"]:
+            return skill
+    return "review"
+
+
+def progress(attempts, session):
+    """Project the engine's durable evidence without maintaining a second score."""
+    last = attempts[-1] if attempts else {}
+    key = last.get("node", "")
+    passed = [a for a in attempts if a["result"] == "pass"]
+    independent = sum(bool(a["independent"]) for a in passed)
+    return dict(attempts=len(attempts), independent=independent,
+                assisted=len(passed)-independent, practiced=len({a["node"] for a in attempts}),
+                visit=sum(a.get("note") == session for a in attempts),
+                lastWord=key, lastMode=last.get("check", ""), lastResult=last.get("result", ""),
+                lastIndependent=bool(last.get("independent")),
+                nextMode=next_skill(a for a in attempts if a["node"] == key))
+
+
 def prepare(folder):
     folder.mkdir(parents=True, exist_ok=True)
     require(folder.resolve() == folder)
@@ -164,7 +194,7 @@ class Lesson:
 
     def ask(self, req):
         ambient = req["action"] == "opportunity"
-        key = FACTS[req["fact"]] if ambient else req["word"]
+        key = FACTS[req["fact"]] if ambient and req["fact"] in FACTS else req["word"]
         if "rev" in req:
             # Initialisation writes its own approved plan under revision checks.
             # Compare the client's view with the state before those writes.
@@ -182,13 +212,11 @@ class Lesson:
         elif ambient and self.transport is not None and req.get("live") is True:
             # An independent demonstration unlocks the next production task.
             # A failure or assisted answer keeps the current objective open.
-            for skill in ("name", "request", "explain"):
-                last = next((a for a in reversed(history) if a["check"] == skill), None)
-                if not last or last["result"] != "pass" or not last["independent"]:
-                    mode = skill
-                    break
-            else:
-                return
+            mode = next_skill(history)
+            if mode == "review":
+                if req["fact"] != "practice":
+                    return
+                mode = "request"
         elif (ambient and history and history[-1]["result"] == "pass" and history[-1]["independent"]
               and difficulty != "gentle"):
             mode = "request"
@@ -204,9 +232,9 @@ class Lesson:
         elif len(history) % 2:
             prompt = f"What's the Spanish word for {word['en']}?"
         if ambient:
-            prompt = CONTEXT[key] + " " + prompt
+            prompt = CONTEXT.get(key, "One more round.") + " " + prompt
             if history and history[-1]["result"] in ("fail", "unknown") and mode == "name":
-                prompt = REPAIR[key]
+                prompt = REPAIR.get(key, prompt)
         hint = "Starts with " + word["es"][:min(2, len(word["es"]) - 1)] + "..."
         if mode == "request":
             hint = "Start your request with ¿Me das…?"
@@ -345,6 +373,7 @@ class Lesson:
         p = self.pending or {}
         due = set(self.data["due"]["selected"])
         return dict(ok=True, rev=self.data["rev"], pending=p.get("id", ""),
+                    progress=progress(self.attempts, self.session),
                     question=p.get("question", ""), mode=p.get("check", ""), choices=[],
                     live=assessed if action == "answer" else bool(p.get("key", {}).get("live")),
                     clarify=clarify,
@@ -358,7 +387,7 @@ class Lesson:
 def run(req, profiles, bank, *, transport=None):
     require(req["v"] == 1 and req["action"] in ("sync", "ask", "opportunity", "hint", "answer", "unknown"))
     if req["action"] == "opportunity":
-        require(req["fact"] in FACTS)
+        require(req["fact"] in FACTS or req["fact"] in ("craft", "practice"))
     for key in ("profile", "session", "id"):
         require(str(UUID(req[key])) == req[key])
     require(type(req.get("threshold", 2)) is int and 1 <= req.get("threshold", 2) <= 10)

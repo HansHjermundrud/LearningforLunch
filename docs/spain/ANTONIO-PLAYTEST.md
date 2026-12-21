@@ -10,9 +10,13 @@
 
 ## Play
 
-Chop a tree after joining. When Antonio asks, press **R**, type a reply and press Enter. Try a complete sentence. Ask why, request a translation, or use Hint. Escape dismisses the answer screen without grading. R resumes it. With no pending task, R opens ungraded chat. **J** opens Antonio's phrase and tutoring controls. **K** toggles quiet mode until toggled back. Rebind in Minecraft Controls under De guiri a vecino.
+Chop a tree after joining. When Antonio asks, press **R**, type a reply and press Enter. Try a word or a complete sentence. Ask why, request a translation, or use Hint. Escape dismisses the answer screen without grading. R resumes it. With no pending task, R opens **Ask Antonio · Ungraded**. Chat can help with a translation like “madera = wood” without awarding credit.
 
-The default pace allows a new activity about every five minutes. A reply can lead to a related question after roughly 30 seconds. Leave two calls available for a new question and its assessment. Antonio waits during dangerous situations. Check the speech page for connection status, per-visit call count and last live round-trip latency. Call count is a local cap, not a measure of tokens or remaining subscription quota. Offline questions are labeled. An unavailable semantic assessment may need a retry. Offline practice accepts a limited set of forms.
+**J** opens progress and stays open until you press J again, dismiss it, or select an action. Choose **Practice now** to earn credit or **Resume question** to continue. The panel shows attempts this visit, reviews due, distinct words tried, correct answers with and without help, and your last saved result. The three segments for the last word track naming it, asking for it and explaining its use. A guided success counts separately. Use the arrow keys to browse recent phrases. **K** toggles quiet mode. Rebind controls under De guiri a vecino.
+
+Running and jumping keep the caption visible. Choose a duration up to 30 seconds. Antonio reacts to a first craft once per player and world using vanilla statistics. Close the crafting screen and allow any previous message to finish. The default pace allows a new activity about every five minutes. A successful live answer can start a related question after seven seconds plus generation time. After help or correction, expect about 30 seconds before another attempt. Antonio waits during danger.
+
+The default local limit is 1,000 calls per visit. Existing settings persist. Change **Call limit** in Speech & Codex, where you can check connection status, usage and latency. Live questions and free-text sending are opt-in. Leave two calls for a new question and its assessment. Subscription limits still apply and may be reached much sooner. Offline questions are labeled. An unavailable semantic assessment may need a retry. Offline practice accepts a limited set of forms.
 
 ## Privacy and profile linking
 
@@ -29,7 +33,7 @@ Use the second command only to disconnect. A link reads up to three recent outco
 
 ## Architecture and limits
 
-Minecraft polls integrated-server statistics twice per second. A bounded list holds eight activity summaries. Confirmed log and stone harvests, torch placement, chest opening and eating bread can start lessons. Selected crafting, farming, building, travel, damage, weather and day changes add context only. Multiplayer tutoring is disabled.
+Minecraft polls integrated-server statistics twice per second. A bounded list holds eight activity summaries. Confirmed log and stone harvests, torch placement, chest opening, eating bread and first crafts with vocabulary entries can start lessons. Other first crafts use local Spanish item names where available. Farming, building, travel, damage, weather and day changes add context. Multiplayer tutoring is disabled.
 
 A background queue talks over JSON lines to one isolated Python process per visit. The bundled LFL engine owns the plan, attempts, hints, assisted-credit cap, review dates and pending questions. The Minecraft adapter selects objectives from a fixed vocabulary plan and moves from naming to requests to explanations based on independent evidence. It uses LFL state and scheduling operations directly. It does not reproduce the entire interactive terminal curriculum or its document preparation and note workflow.
 

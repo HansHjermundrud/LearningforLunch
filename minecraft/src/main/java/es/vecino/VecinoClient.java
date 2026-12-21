@@ -88,7 +88,10 @@ public final class VecinoClient implements ClientModInitializer {
                 active.busy=true;
                 active.request("sync","","",opts.threshold).whenComplete((reply,error)->c.execute(()->{
                     active.busy=false;
-                    if(lesson==active && reply!=null) active.state=reply;
+                    if(lesson==active && reply!=null){
+                        active.state=reply;
+                        Antonio.progress=Antonio.summary(reply.progress());
+                    }
                 }));
             }
         }
@@ -102,14 +105,14 @@ public final class VecinoClient implements ClientModInitializer {
             c.setScreen(Antonio.card());
         }
         if(remaining>0) remaining--;
-        boolean unsafe=c.currentScreen!=null || !c.player.isOnGround() || c.player.isUsingItem()
-                || c.player.hurtTime>0 || c.player.isOnFire() || c.player.isSprinting()
-                || c.options.attackKey.isPressed() || c.options.useKey.isPressed()
-                || c.player.getHealth()<10 || c.player.getAttacker()!=null;
-        if(unsafe || opts.quiet || Antonio.danger(c)) remaining=0;
-        if(Antonio.tick(c,unsafe)) return;
-        var w=unsafe?null:lookup(c.player.getMainHandStack());
-        var prompt=pacing.tick(opts.quiet,unsafe || lesson.busy,lesson.pending(),
+        // Movement never dismisses a message. Item use only delays new prompts.
+        boolean interrupt=c.currentScreen!=null || opts.quiet || Antonio.danger(c);
+        if(interrupt) remaining=0;
+        boolean busy=interrupt || c.player.isUsingItem()
+                || c.options.attackKey.isPressed() || c.options.useKey.isPressed();
+        if(Antonio.tick(c,busy)) return;
+        var w=busy?null:lookup(c.player.getMainHandStack());
+        var prompt=pacing.tick(opts.quiet,busy || lesson.busy,lesson.pending(),
                 !lesson.state.due().isEmpty(),w!=null && level(w)>0,opts.reviewPace,opts.frequency);
         switch(prompt){
             case REVIEW -> show("proud","A word from last time is ready to review. ["+
@@ -126,22 +129,10 @@ public final class VecinoClient implements ClientModInitializer {
     }
     static void show(String expression,String line){
         Antonio.translation=""; pose=expression; caption=line; remaining=opts.duration;
+        TutorHud.begin();
     }
     private static void hud(DrawContext d){
         if(opts==null || remaining<=0 || opts.quiet || MinecraftClient.getInstance().options.hudHidden) return;
-        var font=MinecraftClient.getInstance().textRenderer;
-        int width=d.getScaledWindowWidth(),height=d.getScaledWindowHeight();
-        int size=Math.min(opts.size,Math.min(width/4,height/3));
-        int x=opts.left?6:width-size-6,y=height-size-52;
-        if(!Antonio.translation.isEmpty()){
-            Antonio.drawPhrase(d,x,y,size);
-            return;
-        }
-        int wrap=Math.min(210,width-24);
-        var lines=font.wrapLines(Text.literal(caption),wrap);
-        int sx=opts.left?6:width-wrap-6,sy=Math.max(6,y-12*lines.size()-6);
-        d.fill(sx-3,sy-3,sx+wrap+3,sy+12*lines.size(),0xe4172629);
-        for(var line:lines){ d.drawTextWithShadow(font,line,sx,sy,0xfff0cc); sy+=12; }
-        d.drawTexture(id("textures/tutor/"+pose+".png"),x,y,size,size,0,0,512,512,512,512);
+        TutorHud.draw(d);
     }
 }

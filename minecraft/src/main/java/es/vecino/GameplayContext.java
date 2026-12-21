@@ -1,6 +1,11 @@
 package es.vecino;
 
 import java.util.List;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.Set;
+import net.minecraft.item.Item;
 import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.item.Items;
@@ -15,11 +20,20 @@ final class GameplayContext {
     private int epoch, now;
     private boolean sampling;
     private String ready = "";
+    private final Set<Item> crafted = new HashSet<>();
+    private final ArrayDeque<Item> discoveries = new ArrayDeque<>();
+    private boolean baseline;
+
+    Item nextCraft(){ return discoveries.pollFirst(); }
+    void clearCrafts(){ discoveries.clear(); }
 
     void reset() {
         epoch++;
         sampling = false;
         ready = "";
+        crafted.clear();
+        discoveries.clear();
+        baseline=false;
         history.reset();
     }
 
@@ -40,6 +54,7 @@ final class GameplayContext {
         server.execute(() -> {
             var player = server.getPlayerManager().getPlayer(id);
             int[] totals = new int[values().length];
+            var made = new ArrayList<Item>();
             if (player != null) {
                 var stats = player.getStatHandler();
                 for (var b : Registries.BLOCK.iterateEntries(BlockTags.LOGS))
@@ -49,9 +64,13 @@ final class GameplayContext {
                 totals[BREAD.ordinal()] = stats.getStat(Stats.USED.getOrCreateStat(Items.BREAD));
                 totals[STONE.ordinal()] = stats.getStat(Stats.MINED.getOrCreateStat(Blocks.STONE));
                 totals[DAMAGE.ordinal()] = stats.getStat(Stats.CUSTOM.getOrCreateStat(Stats.DAMAGE_TAKEN));
-                totals[CRAFT.ordinal()] = stats.getStat(Stats.CRAFTED.getOrCreateStat(Items.CRAFTING_TABLE))
-                        + stats.getStat(Stats.CRAFTED.getOrCreateStat(Items.STICK))
-                        + stats.getStat(Stats.CRAFTED.getOrCreateStat(Items.TORCH));
+                for(var stat:Stats.CRAFTED){
+                    int count=stats.getStat(stat);
+                    if(count>0){
+                        made.add(stat.getValue());
+                        totals[CRAFT.ordinal()]+=count;
+                    }
+                }
                 totals[BUILD.ordinal()] = stats.getStat(Stats.USED.getOrCreateStat(Items.COBBLESTONE))
                         + stats.getStat(Stats.USED.getOrCreateStat(Items.OAK_PLANKS));
                 totals[FARM.ordinal()] = stats.getStat(Stats.USED.getOrCreateStat(Items.WHEAT_SEEDS));
@@ -66,6 +85,9 @@ final class GameplayContext {
                 if (player != null && client.getServer() == server && client.player != null &&
                         id.equals(client.player.getUuid())) {
                     ready = history.sample(now, totals, rain, night);
+                    // Existing vanilla statistics establish history when joining a world.
+                    for(Item item:made) if(crafted.add(item) && baseline) discoveries.addLast(item);
+                    baseline=true;
                 }
             });
         });

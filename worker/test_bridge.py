@@ -25,6 +25,10 @@ class BridgeTests(unittest.TestCase):
         send.assert_not_called()
         reply = chat(req, snapshot, send)
         self.assertEqual(reply, dict(snapshot, live=True, message="Use la madera."))
+        req["answer"] = "madera = wood"
+        send.return_value = dict(message="Sí, madera = wood.")
+        self.assertEqual(chat(req, snapshot, send), dict(snapshot, live=True, message="Sí, madera → wood."))
+        self.assertEqual(send.call_args.args[2]["message"], "madera = wood")
         send.return_value = dict(message="/give")
         self.assertFalse(chat(req, snapshot, send)["live"])
 

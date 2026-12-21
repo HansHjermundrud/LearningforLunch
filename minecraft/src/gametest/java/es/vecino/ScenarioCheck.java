@@ -23,8 +23,11 @@ final class ScenarioCheck {
     private int phase, ticks, revision;
     private BlockPos target;
     private CompletableFuture<Boolean> action;
+    private int jumpAt, visibleFor;
+    private String movingCaption;
+    private boolean airborne;
 
-    boolean finished() { return phase == 8; }
+    boolean finished() { return phase == 12; }
 
     private void advance() {
         System.out.println("Offline scenario completed phase " + phase++);
@@ -43,9 +46,10 @@ final class ScenarioCheck {
         var dimension = c.world.getRegistryKey();
         switch (phase) {
             case 0 -> {
-                if (ticks < 80 || lesson.busy || !c.player.isOnGround() || c.currentScreen != null) return;
+                if (c.player.age < 100 || lesson.busy || !c.player.isOnGround() || c.currentScreen != null) return;
                 require(c.interactionManager.getCurrentGameMode() == GameMode.SURVIVAL, "Expected survival");
                 require(!opts.codex && !opts.quiet && !lesson.pending(), "Expected fresh offline profile");
+                require(opts.budget==1000,"Unexpected default budget");
                 opts.codex = true;
                 opts.budget = 0;
                 require("usage_limit".equals(lesson.testConnection().getNow("")) && lesson.calls == 0,
@@ -105,14 +109,41 @@ final class ScenarioCheck {
             case 4 -> {
                 if (!action.isDone()) return;
                 require(action.join(), "Survival torch placement failed");
-                if (remaining <= 0 || !Antonio.phrase().contains("antorcha")) return;
+                if (jumpAt==0) {
+                    if (remaining <= 0 || !Antonio.phrase().contains("antorcha")) return;
+                    jumpAt=ticks;
+                    visibleFor=remaining;
+                    movingCaption=caption;
+                    c.options.jumpKey.setPressed(true);
+                    c.options.forwardKey.setPressed(true);
+                    c.options.sprintKey.setPressed(true);
+                    return;
+                }
+                require(remaining==visibleFor-(ticks-jumpAt) && caption.equals(movingCaption),
+                        "Movement interrupted the torch caption");
+                airborne |= !c.player.isOnGround();
+                c.options.jumpKey.setPressed(false);
+                if(ticks-jumpAt<4)return;
+                c.options.forwardKey.setPressed(false);
+                c.options.sprintKey.setPressed(false);
+                require(airborne && c.player.isSprinting(), "Expected a sprint jump");
+                net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory,
+                        "sprint-jump.png",c.getFramebuffer(),ignored -> {});
+                System.out.println("Movement check passed: torch caption survived sprint jump");
                 require(lesson.calls == 0 && lesson.state.rev() == revision, "Unexpected call or grading");
                 System.out.println("Scenario passed: three stone harvests, damage suppression and torch placement");
                 KeyBinding.onKeyPressed(InputUtil.fromKeyCode(GLFW.GLFW_KEY_R, 0));
                 advance();
             }
             case 5 -> {
-                if (!(c.currentScreen instanceof AnswerScreen)) return;
+                if (!(c.currentScreen instanceof AnswerScreen screen)) return;
+                if(screen.feedback.isEmpty()){
+                    screen.showChat(true,"¡Ey! ¿Qué tal? ¿Hoy toca practicar español o seguimos con el «hello»?");
+                    return;
+                }
+                if(ticks<12)return;
+                net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory,
+                        "simulated-chat.png",c.getFramebuffer(),ignored -> {});
                 action = server.submit(() -> {
                     var player = server.getPlayerManager().getPlayer(id);
                     var zombie = EntityType.ZOMBIE.create(server.getWorld(dimension));
@@ -134,6 +165,50 @@ final class ScenarioCheck {
                 require(c.currentScreen==null && remaining==0 && lesson.state.rev()==revision,
                         "Combat changed learning evidence");
                 System.out.println("Combat check passed: zombie attack closed tutor without grading");
+                KeyBinding.onKeyPressed(InputUtil.fromKeyCode(GLFW.GLFW_KEY_J,0));
+                advance();
+            }
+            case 8 -> {
+                if(ticks<80)return;
+                require(c.currentScreen instanceof PhraseCard,"J panel closed early");
+                c.currentScreen.keyPressed(GLFW.GLFW_KEY_J,0,0);
+                require(c.currentScreen==null,"Second J did not close panel");
+                advance();
+            }
+            case 9 -> {
+                if(Antonio.danger(c))return;
+                action = server.submit(() -> {
+                    var player = server.getPlayerManager().getPlayer(id);
+                    var stat = net.minecraft.stat.Stats.CRAFTED.getOrCreateStat(Items.STICK);
+                    int before = player.getStatHandler().getStat(stat);
+                    new ItemStack(Items.STICK,4).onCraftByPlayer(server.getWorld(dimension),player,4);
+                    return before == 0 && player.getStatHandler().getStat(stat) == 4;
+                });
+                advance();
+            }
+            case 10 -> {
+                if (!action.isDone()) return;
+                require(action.join(),"First craft did not change vanilla crafted count");
+                if(remaining==0 || !caption.contains("palo"))return;
+                if(ticks<30)return;
+                require(caption.contains("stick") && Antonio.phrase().contains("palo")
+                        && !c.options.hudHidden && c.currentScreen==null, "First craft missing bilingual HUD");
+                net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory,
+                        "first-craft.png",c.getFramebuffer(),ignored -> {});
+                remaining=0;
+                action = server.submit(() -> {
+                    var player = server.getPlayerManager().getPlayer(id);
+                    new ItemStack(Items.STICK,4).onCraftByPlayer(server.getWorld(dimension),player,4);
+                    return player.getStatHandler().getStat(net.minecraft.stat.Stats.CRAFTED.getOrCreateStat(Items.STICK)) == 8;
+                });
+                advance();
+            }
+            case 11 -> {
+                require(remaining==0,"Repeated first-craft prompt");
+                if(!action.isDone() || ticks<40)return;
+                require(action.join(),"Repeat did not change vanilla crafted count");
+                require(lesson.calls==0 && lesson.state.rev()==revision,"Craft used budget or awarded progress");
+                System.out.println("J toggle, first craft and repeat suppression passed");
                 advance();
                 c.world.disconnect();
                 c.disconnect();

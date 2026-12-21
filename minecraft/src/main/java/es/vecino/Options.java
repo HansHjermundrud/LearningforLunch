@@ -10,7 +10,7 @@ final class Options {
     transient boolean saveFailed;
     UUID profile = UUID.randomUUID();
     boolean codex, assessment;
-    int budget=5;
+    int budget=1000;
     boolean quiet, left, voice;
     boolean hints = true, history = true, jokes = true;
     int size = 72, duration = 120, frequency = 6000, reviewPace = 12000;
@@ -40,7 +40,7 @@ final class Options {
                 !List.of("calm", "friendly", "playful").contains(saved.personality) ||
                 !List.of("gentle", "steady", "challenge").contains(saved.difficulty))
                 throw new IllegalArgumentException("Invalid preferences");
-            saved.budget = Math.clamp(saved.budget, 0, 25);
+            saved.budget = Math.clamp(saved.budget, 0, 1000);
             saved.size = Math.clamp(saved.size, 32, 120);
             saved.duration = Math.clamp(saved.duration, 20, 600);
             saved.threshold = Math.clamp(saved.threshold, 1, 10);

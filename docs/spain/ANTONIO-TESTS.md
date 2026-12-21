@@ -2,7 +2,19 @@
 
 Windows, Minecraft Java 1.21.1, Fabric Loader 0.16.14, Fabric API 0.116.6, Java 21, Python 3.12 and Codex CLI 0.179.0. Testing used disposable worlds and learner roots. No human gameplay session was observed. The operator ran the initial signed-in desktop checks. Later live client runs were automated under approved Windows permissions.
 
-## Release checks
+## Playtest follow-up
+
+The first packaged chat check for “madera = wood” returned unavailable despite a live connection. A regression test reproduced rejection of an echoed equals sign. The bridge now displays it as an arrow before validating the text. On the rebuilt JAR, all 55 worker tests passed again and the extracted runtime answered that exact message and generated a torch question through signed-in Codex. The model described placing a torch as making one, so activity phrasing can still be imprecise. The final chat change was tested outside the game client.
+
+The worker suite passed 55 tests, including assisted practice and progress snapshots. Model responses in the practice tests were simulated. An independent tester reproduced an early repeat after a hint during voluntary practice. The new regression verifies the prior success and review date survive that hint.
+
+An automated Fabric survival run with a staged oak log and authenticated Codex displayed a wood question after 5.806 seconds. The client submitted “madera” through R. LFL recorded one unaided success, the HUD showed the saved result and the next live question asked the player to request more wood. This run preceded a text fitting adjustment for long replies and a change to fallback practice selection.
+
+A separate staged offline client tested a sprint jump during a torch caption, a zombie attack during a simulated chat reply, J remaining open for 80 ticks and closing on a second press, and a first stick craft followed by a repeat. The harness used the vanilla craft callback with four sticks twice. It did not assemble a recipe by hand. A previous run attempted damage during spawn protection. The passing run waited for the player to finish spawning.
+
+The offline client restored the unanswered question and inventory, recorded a correction, reopened the world again, then verified the lifetime result and reset visit count. Practice now opened another exercise without recording another answer. Both server tests passed. The private screenshots with a staged- prefix show automated checks. Other screenshots show the earlier natural survival run. No simulated chat reply is packaged as live evidence.
+
+## Original 2B release checks
 
 - Core regression suite in an isolated checkout ran 79 tests. 78 passed. The C/OpenMP reference exercise skipped because GCC was unavailable.
 - All 49 worker tests passed with an isolated temporary eSpeak installation. Initial speech runs hit Windows access denied on the synced dependency directory. Reinstalling the same pinned wheel under the system temp directory resolved it.
@@ -46,6 +58,7 @@ Use disposable roots and private artwork as described in the Minecraft README. R
 | -PscenarioCheck | Staged mining, budget, damage, torch and combat |
 | -PliveCheck | Staged log and live HUD |
 | -PloopCheck | Staged log, live answer and transfer |
+| -PloopCheck -PwordCheck | Same live sequence with the single word madera |
 | -PrestartFrom=UUID | Reopen a disposable loop check and request a hint. UUID is the suffix of the build/check- directory. |
 | -PrestartFrom=UUID -PafterHint | Use the preceding hint run's UUID and check assisted grading. |
 | -PnaturalCheck | Walk to a generated tree, check seven live interactions. Terrain or model variation can change the outcome. |
