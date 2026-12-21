@@ -236,10 +236,6 @@ def date_add(date_iso: str, days: int) -> str:
     return (_dt.date.fromisoformat(date_iso) + _dt.timedelta(days=days)).isoformat()
 
 
-def days_between(a_iso: str, b_iso: str) -> int:
-    return (_dt.date.fromisoformat(b_iso) - _dt.date.fromisoformat(a_iso)).days
-
-
 # --- json files -------------------------------------------------------------------
 
 def read_json(path, default):
@@ -973,13 +969,6 @@ def load_deck() -> dict:
     recover_journal(quiet=True)
     deck, _ = migrate_deck(_load_raw(deck_path(), DECK_DEFAULT))
     return deck
-
-
-def save_state(state: dict) -> None:
-    """Compatibility shim: single-file write with lock + rev check."""
-    with Store(write=True) as st:
-        st.state = state
-        st.commit()
 
 
 # --- lesson-session detection ------------------------------------------------

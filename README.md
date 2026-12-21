@@ -1,5 +1,7 @@
 # Learning for Lunch
 
+Start here for standalone lessons. The [private Minecraft guide](minecraft/README.md) covers the optional game and its [development record](docs/spain/PROGRESS.md).
+
 **A personal AI tutor inside Claude Code, combining structured lessons, rubric-based assessment, coding practice, and spaced repetition.**
 
 Learning for Lunch turns a Claude Code session into a persistent learning workspace. The tutor assesses your starting point, builds a plan around your goal, checks your understanding, and schedules future reviews. Lesson progress and notes are stored outside the conversation to support continuity across sessions.

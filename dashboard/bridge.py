@@ -5,7 +5,6 @@ Reads use Store(write=False), NOT load_state/load_deck, because the latter may
 recover an interrupted journal and write to disk. Commands use original main().
 """
 from __future__ import annotations
-import contextlib
 import io
 import json
 import os

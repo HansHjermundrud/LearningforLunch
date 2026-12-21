@@ -32,3 +32,8 @@ exercises/*
 
 # Local presentation dashboard runtime (private, disposable demo and command log)
 .dashboard-local/
+
+# Private learner notes, including reviews and diagrams
+/notes/**
+!/notes/**/
+!/notes/**/.gitkeep
