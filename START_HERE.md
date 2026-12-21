@@ -1,25 +1,15 @@
-# Open the interactive LearningforLunch dashboard
+# De guiri a vecino
 
-From this folder:
+See [development progress](docs/spain/PROGRESS.md) for the branch checkpoint.
+The original learning engine is documented in [README](README.md) and
+[the grading rules](docs/SYSTEM.md).
 
-```sh
-python3 dashboard/server.py
-```
+The former dashboard directory retains the private Python bridge only.
+Each invocation accepts one JSON request on standard input. Run the bridge
+inside an isolated profile with its own scripts and CLAUDE_PROJECT_DIR.
+Snapshots include paths and answer keys. Keep them inside the local adapter.
+After a command, check its exit status and request a fresh snapshot.
 
-Windows: `py dashboard/server.py`, or double-click **Start dashboard.bat**.
+Run the disposable bridge checks from the repository root with Python 3.10+.
 
-Open **http://localhost:8765** if the browser does not open automatically. Keep the terminal running. Python 3.10+ is required; no extra packages or model key are needed for the demo.
-
-Choose **Isolated demo → Begin walkthrough → Next step**. The prepared story runs actual project commands and demonstrates prerequisite gating, recorded hints, persistent questions, separate evidence fields and adaptive review scheduling.
-
-Use **F** for presentation layout and **Show speaker notes** for narration. The project’s original Python engine has not been modified. The demo's answers and assessments are explicitly prepared examples, not live AI grading.
-
-To observe the checkout you actually teach with:
-
-```sh
-python3 dashboard/server.py --project "/path/to/your/existing/LearningforLunch"
-```
-
-Switch to **Live project**, then continue the lesson in Claude Code in that same checkout. Live mode is read-only unless you deliberately launch with `--enable-live-controls`.
-
-See **dashboard/README.md** for setup, boundaries and troubleshooting; **dashboard/PRESENTER_NOTES.md** for a presentation script; **dashboard/TEST_REPORT.md** for verification results.
+    python -m unittest scripts.tests.test_bridge_reads scripts.tests.test_spain_bridge

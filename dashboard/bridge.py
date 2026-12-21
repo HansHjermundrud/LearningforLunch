@@ -25,13 +25,13 @@ def main():
     kind = request.get("kind", "snapshot")
     if kind == "command":
         module = request["module"]
-        if module not in ("state", "srs", "hook"):
+        if module not in ("state", "srs"):
             raise L.LearnError("Unsupported engine module")
         expected = request.get("expected_rev")
         if expected is not None:
             # The revision check is INSIDE the engine's write lock, not a
-            # separate check-then-write. A stale live browser cannot overwrite
-            # a question that Claude has just changed.
+            # separate check-then-write. A stale client cannot overwrite
+            # a question that another client has just changed.
             original_enter = L.Store.__enter__
             def guarded_enter(self):
                 original_enter(self)
@@ -43,10 +43,7 @@ def main():
         payload = request.get("stdin")
         payload = json.dumps(payload, ensure_ascii=False) if isinstance(payload, (dict, list)) else (payload or "")
         sys.stdin = io.StringIO(payload)
-        if module == "hook":
-            import hook_session_start as H
-            H.main()
-        elif module == "state":
+        if module == "state":
             S.main(request["args"])
         else:
             R.main(request["args"])
@@ -63,7 +60,7 @@ def main():
         if before == after and not L.journal_path().exists():
             break
     else:
-        raise L.LearnError("An engine commit is in progress or awaiting journal recovery. The dashboard will retry; it will not repair project files.")
+        raise L.LearnError("An engine commit is in progress or awaiting journal recovery. Snapshots never repair project files.")
     L.validate_state(state)
     L.validate_deck(deck)
     topics = state.get("topics", {})
@@ -115,8 +112,6 @@ def main():
         else:
             stage = "teach"
     selected, deferred, minutes = R.select_due(deck["cards"], L.today(), float(L.config().get("reviewMinutes", 10)), None)
-    # Pure scheduling helpers and the read-only Store; no hook invocation in a
-    # live snapshot. Actual recovery is offered only in the disposable demo.
     summary = S.summary_text(state)
     data = {"date": L.today(), "now": L.ts(), "timezone": L.config().get("timezone") or "local",
             "root": str(root), "state_path": str(L.state_path()), "deck_path": str(L.deck_path()),
