@@ -22,11 +22,12 @@ final class Antonio {
     private static String inFlight="";
     private static boolean obsolete;
     private static Line queued,practice;
+    private static boolean followUp;
     private static String displayed="";
     static void reset(){
         context.reset(); inFlight=""; obsolete=false;
         ticks=safe=next=askAt=expires=combatUntil=0;
-        queued=practice=null;
+        queued=practice=null; followUp=false;
         history.clear();
         translation=displayed="";
         voiceStatus="Voice untested";
@@ -40,14 +41,14 @@ final class Antonio {
     static void focus(){
         var c=MinecraftClient.getInstance();
         if(danger(c) || lesson.busy)return;
-        if(!lesson.pending() && !lesson.state.due().isEmpty()){
-            send("ask",lesson.state.due().getFirst(),"");
-            return;
-        }
-        if(lesson.pending()){
-            remaining=0;
-            c.setScreen(new AnswerScreen());
-        }
+        remaining=0;
+        c.setScreen(new AnswerScreen());
+    }
+    static String chatUnavailable(){
+        if(opts.saveFailed)return "Settings unavailable.";
+        if(!opts.codex || !opts.assessment)return "Enable Codex and Send free text in Speech & Codex.";
+        if(lesson.calls>=opts.budget)return "Codex request budget reached for this visit.";
+        return "";
     }
     static boolean danger(MinecraftClient c){
         var p=c.player;
@@ -62,6 +63,7 @@ final class Antonio {
         ticks++;
         String fact=context.tick(c,ticks);
         if(!fact.isEmpty()){
+            if(followUp && practice!=null && !practice.fact().equals(fact)) practice=null;
             if(!inFlight.isEmpty() && !inFlight.equals(fact)) obsolete=true;
             if(ticks>=next && !lesson.busy && !lesson.pending() && practice==null){
                 for(var line:lines) if(line.fact().equals(fact)){
@@ -100,10 +102,12 @@ final class Antonio {
             if(history.size()>5)history.removeLast();
             show(opts.jokes && opts.personality.equals("playful")?"wink":"talk",line.es());
             translation=line.en();
-            practice=line;askAt=ticks+600;
+            practice=line;followUp=false;askAt=ticks+600;
             speak(line,opts.speed);
         }
-        if(practice!=null && ticks>=askAt && !lesson.recent(practice.word())){
+        if(practice!=null && followUp && (!opts.codex || !opts.assessment || lesson.calls+2>opts.budget))
+            practice=null;
+        if(practice!=null && ticks>=askAt && remaining==0 && !lesson.recent(practice.word())){
             var target=practice;practice=null;
             send("opportunity",target.word(),"",target.fact());
         }
@@ -114,6 +118,7 @@ final class Antonio {
     }
     private static void send(String action,String word,String response,String fact){
         if(lesson.busy || opts.saveFailed)return;
+        if(action.equals("chat") && (lesson.pending() || !chatUnavailable().isEmpty()))return;
         var active=lesson;
         var c=MinecraftClient.getInstance();
         var server=c.getServer();
@@ -131,7 +136,18 @@ final class Antonio {
                 else if(!opts.quiet && !danger(c))show("sorry","Lesson unavailable. Reopen the world to sync.");
                 return;
             }
+            if(action.equals("chat")){
+                if(!reply.pending().isBlank()){
+                    active.state=reply;
+                    if(c.currentScreen instanceof AnswerScreen)focus();
+                }else if(c.currentScreen instanceof AnswerScreen screen)
+                    screen.showChat(reply.live(),reply.message());
+                return;
+            }
             String before=active.state.word();
+            boolean transfer=action.equals("answer") && active.state.live() && reply.live()
+                    && !"explain".equals(active.state.mode()) && !active.state.mode().isBlank()
+                    && opts.codex && opts.assessment && active.calls+2<=opts.budget;
             active.state=reply;
             if(action.equals("opportunity") && obsolete && active.pending()){
                 // Preserve the durable question for R, suppress a stale pop-up.
@@ -147,6 +163,14 @@ final class Antonio {
                 return;
             }
             if(!active.pending() && !before.isBlank())active.expose(before);
+            if(transfer && !active.pending() && !opts.quiet && !danger(c) && !reply.result().isBlank()){
+                for(var line:lines) if(line.word().equals(before)){
+                    practice=line;
+                    followUp=true;
+                    askAt=ticks+600;
+                    break;
+                }
+            }
             if(c.currentScreen instanceof AnswerScreen)c.setScreen(null);
             if(!active.pending() && !reply.message().isBlank() && !opts.quiet && !danger(c) && c.currentScreen==null)
                 show(reply.result().equals("pass")?"yes":"explain",reply.message());

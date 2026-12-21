@@ -41,3 +41,4 @@ exercises/*
 # Local Antonio connection check
 /.devtools/2b-check.json
 /.devtools/2b-lesson.json
+*.lfl-link.json

@@ -52,3 +52,15 @@ Outstanding scope includes live HUD and answer proof, full process restart, natu
 
 - Passed all 42 worker tests and both server tests. Fresh Fabric build and isolated JAR verification passed. The automated offline survival client completed all 16 phases including a real server harvest of a staged log, J, R, ignore, Escape, world reload and answer. This was a world reload within the process. The first question screenshot was early, so the capture now waits ten visible ticks. The offline screenshot timing change still needs a repeat run.
 - Live client reached the staged log harvest and correctly failed the live-only assertion with connection_failure. The restricted session could not start signed-in Codex. Local evidence is in .devtools/b3live2.log. The desktop fallback on this machine is .devtools/Check Minecraft Live.cmd with output .devtools/b3desktop.log. Confirm both the live log line and HUD capture before advancing. No human gameplay or full-process restart has been verified.
+
+## 2B.3 verified on 2026-12-21
+
+After the permission change, the approved live Fabric client test on 09ef419 passed in a disposable survival world. A staged oak log harvested through vanilla server logic produced the live question “¡Vaya leñador! How do you say wood in Spanish?” in 6.105 seconds. The inspected live-wood screenshot shows Antonio, R and Live Codex. Local log .devtools/b3approved.log. Automated test only. Git push through 09ef419 succeeded. Next gate is 2B.4, in-game semantic grading and adapted follow-up.
+
+## 2B.4 verified on 2026-12-21
+
+Automated Fabric client with an independent disposable profile, staged oak log and real authenticated turns. The first question asked for wood. The harness opened R, typed “Para fabricar una mesa necesito madera.” and pressed Enter. LFL recorded an independent pass. Live feedback appeared on the HUD. The next automatic live question asked “¡A ver, carpintero! ¿Cómo me pedirías «wood» en español en una frase corta?” without the harness invoking the bridge directly. Local evidence is in .devtools/loop1.log and the screenshots under minecraft/build/check-04a3799d-6443-4e61-9ebc-ac16773a491c/client-check. Next verify full JVM restart, hint and assisted grading.
+
+## 2B.5 verified on 2026-12-21
+
+The first new client process restored the wood level and the exact pending request, used Hint and exited. The second process restored the same request. A real Codex assessment of “¿Me das un poco de madera, por favor?” passed and LFL capped quality at 2 with independent=false. Both launches used copies of disposable worlds and profiles. See .devtools/restart1.log and .devtools/restart2.log. This verifies full process restarts within a day. Multi-day scheduling is covered separately with simulated dates.

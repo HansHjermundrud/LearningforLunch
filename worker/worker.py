@@ -22,13 +22,17 @@ REPAIR = {"wood": "Think of a tree trunk beside a stone wall. Name the wood in S
           "chest": "Where could a miner store spare tools? Say chest in Spanish."}
 
 
-def provider(function, *args, **kwargs):
+def adapter(name):
     # Load only the installed adapter next to this file, never a learner script.
     import importlib.util
-    spec = importlib.util.spec_from_file_location("codex_tutor", Path(__file__).with_name("codex_tutor.py"))
+    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name + ".py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return getattr(module, function)(*args, **kwargs)
+    return module
+
+
+def provider(function, *args, **kwargs):
+    return getattr(adapter("codex_tutor"), function)(*args, **kwargs)
 
 
 def generate(*args, **kwargs):
@@ -205,7 +209,12 @@ class Lesson:
         if ambient and req.get("live") is True:
             options = {}
             if self.transport is not None:
-                options.update(transport=self.transport, state=self.learner_state(key, req.get("exposed")))
+                state = self.learner_state(key, req.get("exposed"))
+                if self.folder.with_suffix(".lfl-link.json").is_file():
+                    evidence = adapter("link_profile").evidence(self.folder, key)
+                    if evidence:
+                        state["linked_spanish"] = evidence
+                options.update(transport=self.transport, state=state)
             try:
                 turn = generate(key, word["en"], req["fact"], mode,
                                 "normal" if difficulty == "steady" else difficulty,

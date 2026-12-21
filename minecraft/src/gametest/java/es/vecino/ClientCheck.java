@@ -22,12 +22,15 @@ import static es.vecino.VecinoClient.*;
 public final class ClientCheck implements ClientModInitializer {
     private final String name = "Antonio-" + UUID.randomUUID();
     private final SurvivalCheck survival = new SurvivalCheck();
+    private final RestartCheck restart = new RestartCheck();
     private int ticks;
     private boolean opened;
     private boolean checked;
 
     @Override public void onInitializeClient() {
-        if (Boolean.getBoolean("vecino.clientCheck")) ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+        if (!Boolean.getBoolean("vecino.clientCheck")) return;
+        ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+        if (Boolean.getBoolean("vecino.restartCheck")) restart.register();
     }
 
     private void tick(MinecraftClient c) {
@@ -49,6 +52,10 @@ public final class ClientCheck implements ClientModInitializer {
             return;
         }
         if (c.currentScreen instanceof GameMenuScreen pause) pause.close();
+        if (Boolean.getBoolean("vecino.restartCheck")) {
+            restart.tick(c);
+            return;
+        }
         if (!opened && c.currentScreen instanceof TitleScreen) {
             opened = true;
             CreateWorldScreen.create(c, c.currentScreen);

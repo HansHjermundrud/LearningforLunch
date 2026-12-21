@@ -8,7 +8,7 @@ import time
 import uuid
 from zipfile import ZipFile
 
-RUNTIME = {"worker/__init__.py", "worker/app_server.py", "worker/bridge.py", "worker/worker.py", "worker/voice.py", "worker/codex_tutor.py", "dashboard/bridge.py",
+RUNTIME = {"worker/link_profile.py", "worker/__init__.py", "worker/app_server.py", "worker/bridge.py", "worker/worker.py", "worker/voice.py", "worker/codex_tutor.py", "dashboard/bridge.py",
            "scripts/learnlib.py", "scripts/srs.py", "scripts/state.py"}
 POSES = set(("annoyed cheer confused doubt explain facepalm hint laugh listen panic pout proud ready "
              "relief shock side_eye sleep sorry talk tease think wink wow yes antonio").split())

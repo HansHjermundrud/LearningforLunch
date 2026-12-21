@@ -24,6 +24,8 @@ import static es.vecino.VecinoClient.*;
 /** Fresh survival world with one staged log for a repeatable vanilla mining test. */
 final class SurvivalCheck {
     private final boolean live = Boolean.getBoolean("vecino.liveCheck");
+    private final boolean loop = live && Boolean.getBoolean("vecino.loopCheck");
+    private static final String RESPONSE = "Para fabricar una mesa necesito madera.";
     private int visibleTicks;
     private int step, ticks, rev;
     private long chopped;
@@ -73,6 +75,7 @@ final class SurvivalCheck {
                 check(!lesson.pending() && !opts.codex && !opts.quiet, "Expected fresh offline profile");
                 profile = opts.profile;
                 opts.codex = live;
+                opts.assessment = loop;
                 opts.voice = false;
                 opts.save();
                 check(Vecino.words.size() == 220, "Vocabulary unavailable");
@@ -125,6 +128,14 @@ final class SurvivalCheck {
                     System.out.printf(Locale.ROOT,
                             "Live survival HUD: staged oak log harvested, %.3fs, question=%s%n",
                             (System.nanoTime() - chopped) / 1e9, reply.question());
+                    if (loop) {
+                        pending = reply.pending();
+                        rev = reply.rev();
+                        key(GLFW.GLFW_KEY_R);
+                        step = 17;
+                        ticks = visibleTicks = 0;
+                        return;
+                    }
                     step = 16;
                     c.world.disconnect();
                     c.disconnect();
@@ -136,6 +147,50 @@ final class SurvivalCheck {
                 System.out.printf(Locale.ROOT, "Survival wood HUD after %.3fs, voice enabled=%s%n",
                         (System.nanoTime() - chopped) / 1e9, opts.voice);
                 advance();
+            }
+            case 17 -> {
+                check(c.currentScreen instanceof AnswerScreen, "R failed to open response screen");
+                var field = c.currentScreen.children().stream().filter(TextFieldWidget.class::isInstance)
+                        .map(TextFieldWidget.class::cast).findFirst().orElseThrow();
+                field.setText(RESPONSE);
+                advance();
+            }
+            case 18 -> {
+                capture(c, name, "live-response");
+                check(c.currentScreen instanceof AnswerScreen &&
+                        c.currentScreen.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0), "Answer submit failed");
+                advance();
+            }
+            case 19 -> {
+                check(ticks < 1700, "No live feedback (" + lesson.status + ")");
+                if (lesson.busy) return;
+                var reply = lesson.state;
+                check(!lesson.pending() && reply.live() && reply.independent() && "pass".equals(reply.result())
+                        && reply.rev() > rev, "Expected independent live pass (" + lesson.status + ")");
+                check(!reply.message().isBlank() && remaining > 0 && caption.contains(reply.message())
+                        && !c.options.hudHidden && c.currentScreen == null, "Missing feedback on HUD");
+                if (++visibleTicks < 10) return;
+                visibleTicks = 0;
+                capture(c, name, "live-feedback");
+                System.out.printf("Live independent pass: response=%s feedback=%s%n", RESPONSE, reply.message());
+                advance();
+            }
+            case 20 -> {
+                check(ticks < 2500, "No automatic follow-up (" + lesson.status + ")");
+                if (lesson.busy || !lesson.pending()) return;
+                var reply = lesson.state;
+                check(reply.live() && !pending.equals(reply.pending()) && "request".equals(reply.mode())
+                        && "wood".equals(reply.word()) && reply.question().toLowerCase(Locale.ROOT).contains("wood"),
+                        "Expected new live request for wood");
+                if (remaining <= 0 || !caption.contains(reply.question()) || c.options.hudHidden
+                        || c.currentScreen != null) return;
+                if (++visibleTicks < 10) return;
+                capture(c, name, "live-follow-up");
+                System.out.println("Live automatic wood request on HUD: " + reply.question());
+                step = 16;
+                c.world.disconnect();
+                c.disconnect();
+                c.setScreen(new TitleScreen());
             }
             case 3 -> {
                 capture(c, name, "wood");

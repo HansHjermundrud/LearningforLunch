@@ -173,7 +173,7 @@ final class Lessons {
                 "action",action,"word",word,"pending",state.pending,"rev",state.rev,"answer",answer,"threshold",threshold));
         payload.put("exposed",recent(pending()?state.word:word));
         var o=VecinoClient.opts;
-        boolean assess=action.equals("answer") && o!=null && o.assessment;
+        boolean assess=(action.equals("answer") || action.equals("chat")) && o!=null && o.assessment;
         boolean live=o!=null && o.codex && calls<o.budget && (assess || action.equals("opportunity"));
         payload.put("canExplain",live && o.assessment && calls+1<o.budget);
         if(!fact.isEmpty()) payload.put("fact",fact);

@@ -34,6 +34,11 @@ class LearningLoopTests(unittest.TestCase):
             self.assertNotIn(private, payload)
         self.calls.append(context)
         if "prompt" in fields:
+            history = context["state"]["history"]
+            if history and history[-1]["result"] == "fail" and not context["state"]["due"]:
+                return dict(target="torch", mode=context["mode"], reason="repair",
+                            prompt="For lighting the path, how do you say torch in Spanish?",
+                            hint="You need a light source, not a rock.")
             prompts = {
                 "name": "The tunnel is dark. What is torch in Spanish?",
                 "request": "How would you ask your friend for a torch in Spanish?",
@@ -120,6 +125,50 @@ class LearningLoopTests(unittest.TestCase):
         self.assertLessEqual(result["quality"], 2)
         self.assertEqual(self.ask()["mode"], "name")
 
+    def test_wrong_noun_repair_and_transfer(self):
+        first = self.ask()
+        self.verdict = "fail"
+        miss = self.call("answer", first, answer="Piedra.")
+        self.assertEqual(miss["result"], "fail")
+        repair = self.ask()
+        self.assertEqual(repair["mode"], "name")
+        self.assertNotEqual(repair["question"], first["question"])
+        self.assertEqual(self.calls[-1]["state"]["history"][-1]["misconception"], "meaning")
+        self.verdict = "pass"
+        answer = self.call("answer", repair, answer="Antorcha.")
+        self.assertEqual(self.calls[-1]["response"], "Antorcha.")
+        self.assertTrue(answer["independent"])
+        transfer = self.ask()
+        self.assertEqual(transfer["mode"], "request")
+        sentence = "¿Podrías dejarme una antorcha para bajar a la cueva?"
+        result = self.call("answer", transfer, answer=sentence)
+        self.assertEqual(self.calls[-1]["response"], sentence)
+        self.assertEqual(result["result"], "pass")
+
+    def test_unrelated_clarification_then_offline_before_submission(self):
+        first = self.ask()
+        self.verdict = "clarify"
+        aside = self.call("answer", first, answer="Why is Spanish spoken in Argentina?")
+        self.assertTrue(aside["clarify"])
+        self.assertEqual(aside["question"], first["question"])
+        self.assertEqual(aside["pending"], first["pending"])
+        # The transport refuses locally, before the simulated model sees the answer.
+        with patch.object(self, "model", return_value=None) as offline:
+            interrupted = self.call("answer", aside, answer="Antorcha.")
+            offline.assert_called_once()
+        self.assertEqual(len(self.calls), 2)
+        self.assertFalse(interrupted["live"])
+        self.assertFalse(interrupted["result"])
+        self.assertEqual(interrupted["rev"], aside["rev"])
+        self.assertFalse(self.deck())
+        self.session = str(uuid4())
+        self.verdict = "pass"
+        resumed = self.call("sync")
+        self.assertEqual(resumed["pending"], first["pending"])
+        result = self.call("answer", resumed, answer="Antorcha.")
+        self.assertTrue(result["independent"])
+        self.assertEqual(len(self.deck()[0]["history"]), 1)
+
     def test_help_in_a_follow_up_caps_credit(self):
         q = self.ask()
         self.verdict, self.assistance = "clarify", "hint"
@@ -147,8 +196,15 @@ class LearningLoopTests(unittest.TestCase):
         self.date = "2026-04-13"
         self.session = str(uuid4())
         self.assertIn("torch", self.call("sync")["due"])
-        self.ask()
+        review = self.ask()
         state = self.calls[-1]["state"]
         self.assertTrue(state["due"])
         self.assertEqual(state["history"][-1]["result"], "fail")
         self.assertEqual(state["history"][-1]["misconception"], "meaning")
+        self.verdict = "pass"
+        result = self.call("answer", review, answer="Necesito una antorcha.")
+        self.assertTrue(result["independent"])
+        card, = self.deck()
+        self.assertGreater(card["due"], self.date)
+        self.assertEqual([row["q"] for row in card["history"]], [1, 5])
+        self.assertNotIn("torch", self.call("sync")["due"])
