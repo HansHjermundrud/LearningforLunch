@@ -54,7 +54,7 @@ final class Journal extends Screen {
     @Override public boolean shouldPause(){return false;}
 
     private void button(int col,int row,String label,Runnable action){
-        var button=ButtonWidget.builder(Text.literal(label),b->action.run())
+        var button=ButtonWidget.builder(Text.literal(label),b->{turn++; action.run();})
                 .dimensions(x+8+96*col,y+101+row*22,92,20).build();
         addDrawableChild(button);
     }
@@ -225,7 +225,7 @@ final class Journal extends Screen {
             if(opts.difficulty.equals("gentle")) stage=1;
             if(opts.difficulty.equals("challenge")) stage=2;
         }
-        line=spanish || stage==2 ? es : stage==1?en+"  ·  "+es:en;
+        line=spanish || stage==2 ? es : stage==1?en+"\n"+es:en;
         if(spanish || stage>0)active.exposed.add(l.word());
         expression=scene.helped()?"proud":"talk";
     }
@@ -246,9 +246,10 @@ final class Journal extends Screen {
                 active.exposed.add(w.id());
             } else authored+="Today’s word is “"+w.en()+"”. Ask Antonio if you fancy trying it.";
         }
-        if(opts.model.equals("off")){line=authored;return;}
+        line=authored;
+        if(opts.model.equals("off") || opts.quiet)return;
         int token=++turn;
-        var context=Map.of("speaker",l,"scene","Village square, speaking to a learner",
+        var context=Map.of("speaker",l,"scene","Speaking to a "+opts.difficulty+" learner in the Overworld. Goal: "+l.goal(),
                 "memory",scene.helped()?"Completed my request":"No completed favour",
                 "known",words.values().stream().filter(w->active.level(w.id())==2).limit(20).map(Word::es).toList(),
                 "recent",List.copyOf(recent));
