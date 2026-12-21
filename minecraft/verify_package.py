@@ -8,7 +8,7 @@ import time
 import uuid
 from zipfile import ZipFile
 
-RUNTIME = {"worker/worker.py", "worker/voice.py", "worker/codex_tutor.py", "dashboard/bridge.py",
+RUNTIME = {"worker/__init__.py", "worker/app_server.py", "worker/bridge.py", "worker/worker.py", "worker/voice.py", "worker/codex_tutor.py", "dashboard/bridge.py",
            "scripts/learnlib.py", "scripts/srs.py", "scripts/state.py"}
 POSES = set(("annoyed cheer confused doubt explain facepalm hint laugh listen panic pout proud ready "
              "relief shock side_eye sleep sorry talk tease think wink wow yes antonio").split())
@@ -34,7 +34,7 @@ def check_contents(package):
     expected.update("runtime/" + path for path in RUNTIME)
     expected.update("assets/vecino/textures/tutor/" + pose + ".png" for pose in POSES)
     expected.update("assets/vecino/lang/" + locale + ".json" for locale in ("en_us", "es_es"))
-    classes = {"Vecino", "VecinoClient", "Lessons", "PhraseCard", "AnswerScreen", "Options",
+    classes = {"ActivityHistory", "GameplayContext", "Vecino", "VecinoClient", "Lessons", "PhraseCard", "AnswerScreen", "Options",
                "SettingsScreen", "Pacing", "ClientNames", "Antonio"} | {"mixin/" + c for c in MIXINS}
     compiled = {p for p in files if p.startswith("es/vecino/") and p.endswith(".class")}
     assert {p[len("es/vecino/"):-6].split("$")[0] for p in compiled} == classes, compiled
@@ -77,9 +77,9 @@ def main(jar):
             request = dict(action=action, profile=profile, session=session, v=1, id=uid(),
                            word="torch", threshold=2, **args)
             start = time.monotonic()
-            result = subprocess.run([sys.executable, "-I", "-X", "utf8", "worker/worker.py",
+            result = subprocess.run([sys.executable, "-I", "-X", "utf8", "worker/bridge.py",
                                      str(root / "profiles"), str(root / "words.json")],
-                                    cwd=root, input=json.dumps(request), encoding="utf8",
+                                    cwd=root, input=json.dumps(request)+"\n", encoding="utf8",
                                     capture_output=True, check=True, timeout=20)
             reply = json.loads(result.stdout)
             assert reply["ok"] and reply["id"] == request["id"] and reply["v"] == 1

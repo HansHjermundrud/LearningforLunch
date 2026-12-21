@@ -71,10 +71,12 @@ public final class VecinoClient implements ClientModInitializer {
     }
     private static void tick(MinecraftClient c){
         if(c.player==null || c.getServer()==null || !c.isInSingleplayer()){
+            if(lesson!=null)lesson.close();
             sessionServer=null; Antonio.reset(); lesson=null; opts=null; remaining=0; pacing=new Pacing();
             return;
         }
         if(sessionServer!=c.getServer()){
+            if(lesson!=null)lesson.close();
             sessionServer=c.getServer();
             Antonio.reset(); opts=null; remaining=0; pacing=new Pacing();
         }

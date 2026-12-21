@@ -23,7 +23,92 @@ final class Lessons {
     Reply state = new Reply(true,1,null,0,"","","",Map.of(),List.of(),"",0,false,"","",false,false);
     boolean busy;
     private final Map<String,Long> exposed=new HashMap<>();
-    int calls;
+    volatile int calls;
+    volatile String status="offline";
+    volatile long latencyMs;
+    List<String> context=List.of();
+    private volatile Process bridge;
+    private volatile boolean closed;
+    private BufferedReader reader;
+
+    private void stopBridge() {
+        Process child=bridge;
+        if(child!=null && child.isAlive()) {
+            try {
+                child.getOutputStream().close();
+                if(child.waitFor(85,TimeUnit.SECONDS)) return;
+            } catch(IOException ignored) {
+                if(!child.isAlive()) return;
+            } catch(InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            child.descendants().forEach(ProcessHandle::destroyForcibly);
+            child.destroyForcibly();
+        }
+    }
+    void close() {
+        closed=true;
+        CompletableFuture.runAsync(this::stopBridge);
+    }
+
+    private CompletableFuture<JsonObject> exchange(Map<String,Object> payload) {
+        var opts=VecinoClient.opts;
+        payload.put("context",List.copyOf(context));
+        if(opts!=null) {
+            payload.put("personality",opts.personality);
+            payload.put("jokes",opts.jokes);
+        }
+        boolean live=Boolean.TRUE.equals(payload.get("live"));
+        if(live) status="connecting";
+        // Settings use pretty printing. The bridge requires exactly one line per request.
+        String line=JSON.toJsonTree(payload).toString()+"\n";
+        return CompletableFuture.supplyAsync(()->{
+            long start=System.nanoTime();
+            try {
+                if(closed) throw new CancellationException();
+                if(bridge==null || !bridge.isAlive()) {
+                    var dir=unpack();
+                    var python=System.getenv().getOrDefault("VECINO_PYTHON",
+                            File.separatorChar=='\\' ? "python.exe":"python3");
+                    bridge=new ProcessBuilder(python,"-I","-B","-X","utf8",
+                            dir.resolve("worker/bridge.py").toString(),home.resolve("profiles").toString(),
+                            dir.resolve("words.json").toString())
+                            .directory(dir.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+                    reader=bridge.inputReader(UTF_8);
+                }
+                if(closed) throw new CancellationException();
+                var out=bridge.getOutputStream();
+                out.write(line.getBytes(UTF_8));
+                out.flush();
+                var input=reader;
+                String result=CompletableFuture.supplyAsync(()->{
+                    try { return input.readLine(); }
+                    catch(IOException e){throw new UncheckedIOException(e);}
+                }).get(live?85:25,TimeUnit.SECONDS);
+                if(closed || result==null || result.length()>65536) throw new IOException();
+                var response=JsonParser.parseString(result).getAsJsonObject();
+                if(!payload.get("id").toString().equals(response.get("id").getAsString())) throw new IOException();
+                if(live) {
+                    if(response.get("submitted").getAsBoolean()) calls++;
+                    latencyMs=TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start);
+                    status=response.get("status").getAsString();
+                }
+                return response;
+            } catch(Exception e) {
+                stopBridge();
+                bridge=null;
+                status="connection_failure";
+                throw new CompletionException(e);
+            }
+        },queue);
+    }
+
+    CompletableFuture<String> testConnection() {
+        if(calls>=VecinoClient.opts.budget) return CompletableFuture.completedFuture(status="usage_limit");
+        return exchange(new HashMap<>(Map.of("id",UUID.randomUUID(),"session",session,
+                "profile",profile,"action","probe","live",true))).handle((obj,error)->status);
+    }
     void expose(String word){ exposed.put(word,System.nanoTime()); }
     boolean recent(String word){
         Long time=exposed.get(word);
@@ -88,16 +173,17 @@ final class Lessons {
                 "action",action,"word",word,"pending",state.pending,"rev",state.rev,"answer",answer,"threshold",threshold));
         payload.put("exposed",recent(pending()?state.word:word));
         var o=VecinoClient.opts;
-        boolean assess=action.equals("answer") && o!=null && o.assessment && answer.strip().contains(" ");
+        boolean assess=action.equals("answer") && o!=null && o.assessment;
         boolean live=o!=null && o.codex && calls<o.budget && (assess || action.equals("opportunity"));
-        if(live) calls++;
+        payload.put("canExplain",live && o.assessment && calls+1<o.budget);
         if(!fact.isEmpty()) payload.put("fact",fact);
         payload.put("difficulty",o==null?"steady":o.difficulty);
         payload.put("model",live?"codex":"off");
         payload.put("live",live);
         payload.put("assessment",assess && live);
         payload.put("deadline",System.currentTimeMillis()+(live?80000:18000));
-        return invoke("worker",payload).thenApply(obj-> {
+        if(o!=null && o.codex && !live && calls>=o.budget) status="usage_limit";
+        return exchange(payload).thenApply(obj-> {
             var reply=JSON.fromJson(obj,Reply.class);
             if(!reply.ok || reply.v!=1 || !id.equals(reply.id)) throw new IllegalStateException();
             return reply;

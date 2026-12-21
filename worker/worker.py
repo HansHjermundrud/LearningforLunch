@@ -182,6 +182,8 @@ class Lesson:
         elif (ambient and history and history[-1]["result"] == "pass" and history[-1]["independent"]
               and difficulty != "gentle"):
             mode = "request"
+        if mode == "explain" and not req.get("canExplain", True):
+            return
         prior = cards.get(key + "/" + mode)
         kind = "initial"
         if prior:

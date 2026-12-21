@@ -16,7 +16,7 @@ java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
 
 def runtimeFiles = fileTree('..') {
-    include 'worker/worker.py', 'worker/voice.py', 'worker/codex_tutor.py', 'dashboard/bridge.py',
+    include 'worker/__init__.py', 'worker/app_server.py', 'worker/bridge.py', 'worker/worker.py', 'worker/voice.py', 'worker/codex_tutor.py', 'dashboard/bridge.py',
             'scripts/state.py', 'scripts/srs.py', 'scripts/learnlib.py'
 }
 def indexFile = layout.buildDirectory.file('generated/runtime/index.txt')
@@ -25,7 +25,7 @@ tasks.register('runtimeIndex') {
     outputs.file(indexFile)
     doLast {
         def paths = runtimeFiles.collect { rootDir.parentFile.toPath().relativize(it.toPath()).toString().replace('\\','/') }
-        assert paths.containsAll(['worker/worker.py','scripts/state.py','dashboard/bridge.py'])
+        assert paths.containsAll(['worker/__init__.py', 'worker/app_server.py', 'worker/bridge.py', 'worker/worker.py','scripts/state.py','dashboard/bridge.py'])
         indexFile.get().asFile.text = paths.sort().join('\n') + '\n'
     }
 }
@@ -100,6 +100,7 @@ loom.runs {
         source sourceSets.gametest
         runDir clientCheckDir
         vmArg '-Dvecino.clientCheck=true'
+        if (project.hasProperty('liveCheck')) vmArg '-Dvecino.liveCheck=true'
         if (project.hasProperty('compatCheck')) vmArg '-Dvecino.compatCheck=true'
     }
 }

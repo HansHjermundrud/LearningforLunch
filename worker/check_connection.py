@@ -1,9 +1,7 @@
 """One synthetic educational turn. Never open an LFL profile."""
 import json
 from pathlib import Path
-import subprocess
 import sys
-import tempfile
 import time
 
 if __name__ == "__main__":
@@ -11,22 +9,7 @@ if __name__ == "__main__":
 
 from worker import codex_tutor
 from worker.app_server import AppServer
-
-
-def login_status(binary, env):
-    try:
-        with tempfile.TemporaryDirectory() as cwd:
-            result = subprocess.run([binary, "login", "status"], cwd=cwd, env=env,
-                                    stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                    stderr=subprocess.STDOUT, timeout=5)
-        lines = result.stdout.lower().splitlines()
-        if result.returncode == 0 and b"logged in using chatgpt" in lines:
-            return "chatgpt"
-        if any(b"not logged in" in line or b"api key" in line for line in lines):
-            return "auth_required"
-    except (OSError, subprocess.SubprocessError):
-        pass
-    return "connection_failure"
+from worker.codex_tutor import login_status
 
 
 def probe():

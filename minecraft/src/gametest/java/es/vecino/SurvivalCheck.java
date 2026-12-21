@@ -23,6 +23,8 @@ import static es.vecino.VecinoClient.*;
 
 /** Fresh survival world with one staged log for a repeatable vanilla mining test. */
 final class SurvivalCheck {
+    private final boolean live = Boolean.getBoolean("vecino.liveCheck");
+    private int visibleTicks;
     private int step, ticks, rev;
     private long chopped;
     private BlockPos target;
@@ -70,6 +72,7 @@ final class SurvivalCheck {
                 check(c.interactionManager.getCurrentGameMode() == GameMode.SURVIVAL, "Expected survival");
                 check(!lesson.pending() && !opts.codex && !opts.quiet, "Expected fresh offline profile");
                 profile = opts.profile;
+                opts.codex = live;
                 opts.voice = false;
                 opts.save();
                 check(Vecino.words.size() == 220, "Vocabulary unavailable");
@@ -104,6 +107,30 @@ final class SurvivalCheck {
                 advance();
             }
             case 2 -> {
+                if (live) {
+                    check(ticks < 2000, "Live HUD timeout (" + lesson.status + ")");
+                    if (lesson.busy || !lesson.pending()) return;
+                    var reply = lesson.state;
+                    check(reply.live() && "live".equals(lesson.status), "Expected live generation (" + lesson.status + ")");
+                    check("wood".equals(reply.word()) && "name".equals(reply.mode())
+                            && reply.question().toLowerCase(Locale.ROOT).contains("wood"),
+                            "Expected a wood recall question");
+                    check(c.currentScreen == null, "Unexpected screen during gameplay");
+                    if (remaining <= 0 || c.options.hudHidden || !caption.contains(reply.question())) {
+                        visibleTicks = 0;
+                        return;
+                    }
+                    if (++visibleTicks < 10) return;
+                    capture(c, name, "live-wood");
+                    System.out.printf(Locale.ROOT,
+                            "Live survival HUD: staged oak log harvested, %.3fs, question=%s%n",
+                            (System.nanoTime() - chopped) / 1e9, reply.question());
+                    step = 16;
+                    c.world.disconnect();
+                    c.disconnect();
+                    c.setScreen(new TitleScreen());
+                    return;
+                }
                 check(ticks < 100, "No automatic wood phrase");
                 if (remaining <= 0 || !Antonio.phrase().contains("madera")) return;
                 System.out.printf(Locale.ROOT, "Survival wood HUD after %.3fs, voice enabled=%s%n",
@@ -142,7 +169,9 @@ final class SurvivalCheck {
                 if (!lesson.pending() || lesson.busy) return;
                 pending = lesson.state.pending();
                 rev = lesson.state.rev();
-                if (remaining <= 0) return;
+                if (remaining <= 0 || !caption.contains(lesson.state.question())) return;
+                // END_CLIENT_TICK can still see the framebuffer from before the HUD appeared.
+                if (++visibleTicks < 10) return;
                 capture(c, name, "question");
                 advance();
             }

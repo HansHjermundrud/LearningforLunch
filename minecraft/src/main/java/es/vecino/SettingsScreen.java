@@ -71,7 +71,7 @@ final class SettingsScreen extends Screen {
                 cell(5, "Reviews: " + pace(o.reviewPace), () ->
                         o.reviewPace = next(o.reviewPace, List.of(0, 3600, 7200, 12000, 24000)));
                 cell(6, "History: " + on(o.history), () -> o.history = !o.history);
-                cell(7, "Phrases: " + pace(o.frequency), () ->
+                cell(7, "Tutor pace: " + pace(o.frequency), () ->
                         o.frequency = next(o.frequency, List.of(0, 1200, 3600, 6000, 12000)));
                 button(0, 5, 96, "Gentle preset", () -> o.preset("gentle"));
                 button(102, 5, 96, "Steady preset", () -> o.preset("steady"));
@@ -97,7 +97,7 @@ final class SettingsScreen extends Screen {
                 });
                 cell(2,"Codex: "+on(o.codex),()->{
                     o.codex=!o.codex;
-                    if(!o.codex){o.assessment=false;Antonio.connection="Offline";}
+                    if(!o.codex)o.assessment=false;
                 });
                 cell(3,"Test connection",Antonio::probe);
                 cell(4,"Send free text: "+on(o.assessment),()->o.assessment=o.codex && !o.assessment);
@@ -125,7 +125,8 @@ final class SettingsScreen extends Screen {
             int calls=VecinoClient.lesson==null?0:VecinoClient.lesson.calls;
             String[] notes={
                 Antonio.voiceStatus,
-                (options.codex?Antonio.connection:"Offline")+" · "+calls+"/"+options.budget+" calls this visit",
+                Antonio.status()+(VecinoClient.lesson==null?"":"   "+VecinoClient.lesson.latencyMs+" ms"),
+                calls+"/"+options.budget+" calls this visit"+(options.codex && calls>=options.budget?" - budget reached":""),
                 "Codex sends lesson context and actions online.",
                 "Free text also sends replies. Usage limits apply."
             };

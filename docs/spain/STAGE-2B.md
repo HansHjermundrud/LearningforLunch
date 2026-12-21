@@ -37,3 +37,18 @@ A signed-in Windows run used three real App Server turns and a disposable LFL pr
 - Reopening LFL under a new session and replaying the answer preserved the revision. The next question used that pass from history and asked “¡Otra cueva a oscuras! How would you ask me for a torch in Spanish?”
 
 This was an automated Python test. Minecraft restart and human gameplay are outstanding. 34 worker regression tests and six additional simulated learning-loop tests passed. The restricted environment still cannot access Windows Credential Manager for Git pushes. Next gate is 2B.3.
+
+## 2B.3 awaiting a live Minecraft HUD check
+
+Local commits 6e6312a and 1633680 cover the first two proofs. The integrated server supplies statistics to GameplayContext twice per second. ActivityHistory combines actions and holds up to eight recent event summaries. Five actions can prompt questions. Other recorded activities only provide context. No chat or coordinates are included. Antonio defers prompts during danger. Lessons sends compact JSON lines on a background executor. One Python process is bound to a profile and session. App Server starts lazily and uses an ephemeral thread. A pre-submission startup failure can fall back to ChatGPT-authenticated exec. The packaged Python bridge reuses the existing LFL state and SRS scripts.
+
+With a signed-in Codex CLI available, run Gradle task runClientCheck with -PliveCheck in minecraft. This creates a disposable world and profile, stages a log and harvests it via the integrated server. Look for the Live survival HUD log line and inspect the live-wood screenshot. No client test should use an original world. This test stops before answering. For the next gate explicitly enable Send free text in the test profile.
+
+The initial client integration exposed pretty-printed JSON being split across lines. The fix serializes each request as one compact line. Team D review also prompted a bounded shutdown grace period, package import isolation, accounting for skipped questions and a consent and budget check for explanation questions.
+
+Outstanding scope includes live HUD and answer proof, full process restart, natural continuous survival, explicit LFL profile linking, more flexible teaching opportunities and conversation, cancellation of stale turns, and the complete scenario matrix. No Stage 2C work.
+
+### Verification on 2026-12-21
+
+- Passed all 42 worker tests and both server tests. Fresh Fabric build and isolated JAR verification passed. The automated offline survival client completed all 16 phases including a real server harvest of a staged log, J, R, ignore, Escape, world reload and answer. This was a world reload within the process. The first question screenshot was early, so the capture now waits ten visible ticks. The offline screenshot timing change still needs a repeat run.
+- Live client reached the staged log harvest and correctly failed the live-only assertion with connection_failure. The restricted session could not start signed-in Codex. Local evidence is in .devtools/b3live2.log. The desktop fallback on this machine is .devtools/Check Minecraft Live.cmd with output .devtools/b3desktop.log. Confirm both the live log line and HUD capture before advancing. No human gameplay or full-process restart has been verified.

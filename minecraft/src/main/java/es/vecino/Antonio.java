@@ -1,14 +1,9 @@
 package es.vecino;
 
 import java.util.*;
-import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.item.Items;
-import net.minecraft.registry.Registries;
-import net.minecraft.registry.tag.BlockTags;
-import net.minecraft.stat.Stats;
 import static es.vecino.VecinoClient.*;
 
 final class Antonio {
@@ -21,19 +16,20 @@ final class Antonio {
         new Line("stone","stone","He picado piedra","I mined stone")
     };
     private static final ArrayList<Line> history=new ArrayList<>();
-    static String translation="",connection="Offline",voiceStatus="Voice untested";
-    private static int[] last;
+    static String translation="",voiceStatus="Voice untested";
+    private static final GameplayContext context=new GameplayContext();
     private static int ticks,safe,next,askAt,expires,combatUntil;
-    private static boolean sampling;
+    private static String inFlight="";
+    private static boolean obsolete;
     private static Line queued,practice;
     private static String displayed="";
     static void reset(){
-        last=null; sampling=false;
+        context.reset(); inFlight=""; obsolete=false;
         ticks=safe=next=askAt=expires=combatUntil=0;
         queued=practice=null;
         history.clear();
         translation=displayed="";
-        connection="Offline"; voiceStatus="Voice untested";
+        voiceStatus="Voice untested";
     }
     static String phrase(){return history.isEmpty()?"":history.getFirst().es();}
     static Screen card(){return new PhraseCard(List.copyOf(history));}
@@ -62,41 +58,19 @@ final class Antonio {
             combatUntil=ticks+120;
         return ticks<combatUntil || p.getHealth()<10;
     }
-    // Only count completed actions recorded by the logical server.
-    private static void sample(MinecraftClient c){
-        var server=c.getServer();
-        var id=c.player.getUuid();
-        var active=lesson;
-        sampling=true;
-        server.execute(()->{
-            var p=server.getPlayerManager().getPlayer(id);
-            int[] totals=new int[lines.length];
-            if(p!=null){
-                var stats=p.getStatHandler();
-                for(var b:Registries.BLOCK.iterateEntries(BlockTags.LOGS))
-                    totals[0]+=stats.getStat(Stats.MINED.getOrCreateStat(b.value()));
-                totals[1]=stats.getStat(Stats.USED.getOrCreateStat(Items.TORCH));
-                totals[2]=stats.getStat(Stats.CUSTOM.getOrCreateStat(Stats.OPEN_CHEST));
-                totals[3]=stats.getStat(Stats.USED.getOrCreateStat(Items.BREAD));
-                totals[4]=stats.getStat(Stats.MINED.getOrCreateStat(Blocks.STONE));
-            }
-            c.execute(()->{
-                if(lesson!=active)return;
-                sampling=false;
-                if(p==null || c.getServer()!=server)return;
-                if(last!=null && !opts.quiet && opts.frequency>0 && ticks>=next &&
-                        !active.pending() && !danger(c) && queued==null && practice==null){
-                    for(int i=0;i<lines.length;i++) if(totals[i]>last[i]){
-                        queued=lines[i]; expires=ticks+400; break;
-                    }
-                }
-                last=totals;
-            });
-        });
-    }
     static boolean tick(MinecraftClient c,boolean unsafe){
         ticks++;
-        if(!sampling && (last==null || ticks%10==0)) sample(c);
+        String fact=context.tick(c,ticks);
+        if(!fact.isEmpty()){
+            if(!inFlight.isEmpty() && !inFlight.equals(fact)) obsolete=true;
+            if(ticks>=next && !lesson.busy && !lesson.pending() && practice==null){
+                for(var line:lines) if(line.fact().equals(fact)){
+                    queued=line;
+                    expires=ticks+400;
+                    break;
+                }
+            }
+        }
         if(!opts.history && history.size()>1) history.subList(1,history.size()).clear();
         if(opts.quiet || opts.frequency==0 || danger(c) || opts.saveFailed){
             queued=practice=null;safe=0;return true;
@@ -108,19 +82,24 @@ final class Antonio {
             queued=practice=null;
             if(!displayed.equals(lesson.state.pending())){
                 displayed=lesson.state.pending();
-                connection=lesson.state.live()?"Live Codex":"Offline";
-                show("listen",question()+"  ["+answer.getBoundKeyLocalizedText().getString()+"] · "+connection);
+                String source=lesson.state.live()?"Live Codex":"Offline fallback";
+                show("listen",question()+"  ["+answer.getBoundKeyLocalizedText().getString()+"] · "+source);
                 remaining=Math.max(240,remaining);
             }
             return true;
         }
         if(queued!=null){
             var line=queued;queued=null;
+            next=ticks+opts.frequency;
+            // Do not announce the answer before live recall.
+            if(opts.codex && lesson.calls<opts.budget){
+                send("opportunity",line.word(),"",line.fact());
+                return true;
+            }
             history.addFirst(line);
             if(history.size()>5)history.removeLast();
             show(opts.jokes && opts.personality.equals("playful")?"wink":"talk",line.es());
             translation=line.en();
-            next=ticks+opts.frequency;
             practice=line;askAt=ticks+600;
             speak(line,opts.speed);
         }
@@ -140,19 +119,25 @@ final class Antonio {
         var server=c.getServer();
         var rev=active.state.rev();
         active.busy=true;
+        active.context=context.recent();
+        inFlight=fact;
+        obsolete=false;
         active.request(action,word,response,opts.threshold,fact).whenComplete((reply,error)->c.execute(()->{
             active.busy=false;
             if(active!=lesson || c.getServer()!=server || rev!=active.state.rev())return;
+            inFlight="";
             if(error!=null){
-                connection="Offline";
                 if(c.currentScreen instanceof AnswerScreen s)s.feedback="Offline. Reopen the world to sync.";
-                else if(!opts.quiet)show("sorry","Lesson unavailable. Reopen the world to sync.");
+                else if(!opts.quiet && !danger(c))show("sorry","Lesson unavailable. Reopen the world to sync.");
                 return;
             }
             String before=active.state.word();
             active.state=reply;
-            if(action.equals("opportunity") || action.equals("answer"))
-                connection=reply.live()?"Live Codex":"Offline";
+            if(action.equals("opportunity") && obsolete && active.pending()){
+                // Preserve the durable question for R, suppress a stale pop-up.
+                displayed=reply.pending();
+                return;
+            }
             if(action.equals("ask") && active.pending() && c.currentScreen==null && !danger(c)){
                 focus();
                 return;
@@ -163,7 +148,7 @@ final class Antonio {
             }
             if(!active.pending() && !before.isBlank())active.expose(before);
             if(c.currentScreen instanceof AnswerScreen)c.setScreen(null);
-            if(!active.pending() && !opts.quiet && !danger(c) && c.currentScreen==null)
+            if(!active.pending() && !reply.message().isBlank() && !opts.quiet && !danger(c) && c.currentScreen==null)
                 show(reply.result().equals("pass")?"yes":"explain",reply.message());
         }));
     }
@@ -181,17 +166,22 @@ final class Antonio {
                         ?"Spain Spanish ready":"Install es-ES speech, then Retry";
             }));
     }
+    static String status(){
+        if(lesson==null || !opts.codex)return "Offline fallback";
+        return switch(lesson.status){
+            case "live" -> "Live Codex";
+            case "connecting" -> "Connecting";
+            case "auth_required" -> "Authentication required";
+            case "usage_limit" -> "Usage limit reached";
+            case "connection_failure" -> "Connection failure";
+            default -> "Offline fallback";
+        };
+    }
     static void probe(){
         if(!opts.codex || lesson==null || lesson.busy || lesson.calls>=opts.budget)return;
         var active=lesson;
-        active.calls++;active.busy=true;
-        connection="Testing...";
-        Lessons.invoke("codex_tutor",Map.of("action","probe","model","codex"))
-            .whenComplete((r,e)->MinecraftClient.getInstance().execute(()->{
-                active.busy=false;
-                if(lesson==active)connection=e==null && r.has("live") && r.get("live").getAsBoolean()
-                        ?"Live Codex":"Offline";
-            }));
+        active.busy=true;
+        active.testConnection().whenComplete((r,e)->MinecraftClient.getInstance().execute(()->active.busy=false));
     }
     static void drawPhrase(DrawContext d,int x,int y,int size){
         var font=MinecraftClient.getInstance().textRenderer;
