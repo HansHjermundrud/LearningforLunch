@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import struct
 import unittest
+import zlib
 
 RES = Path(__file__).resolve().parents[2] / "minecraft/src/main/resources"
 ASSETS = RES / "assets/vecino"
@@ -70,6 +71,30 @@ class VillageContent(unittest.TestCase):
             self.assertEqual(struct.unpack(">II", image[16:24]), (32, 32))
             self.assertNotIn(image, images)
             images.add(image)
+
+    def test_villager_skins(self):
+        sheets = read(ASSETS / "cast.json") + read(ASSETS / "visitors.json")
+        folder = ASSETS / "textures/entity/locals"
+        self.assertEqual({p.stem for p in folder.glob("*.png")}, {s["id"] for s in sheets})
+        faces = set()
+        for sheet in sheets:
+            png = (folder / (sheet["id"] + ".png")).read_bytes()
+            self.assertEqual(png[:8], b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(struct.unpack(">IIBB", png[16:26]), (64, 64, 8, 6))
+            self.assertEqual(png[37:41], b"IDAT")
+            pixels = zlib.decompress(png[41:41 + int.from_bytes(png[33:37], "big")])
+            self.assertEqual(len(pixels), 64 * 257)
+            self.assertFalse(any(pixels[::257]))
+            # Head, nose, boots, body, coat and crossed arms must all be opaque.
+            for x, y, w, h in ((0, 8, 32, 10), (8, 0, 16, 8), (24, 0, 8, 6),
+                               (0, 22, 16, 16), (16, 20, 28, 18), (0, 38, 28, 26),
+                               (44, 22, 16, 12), (40, 38, 24, 8)):
+                for row in range(y, y + h):
+                    start = row * 257 + x * 4 + 4
+                    self.assertEqual(pixels[start:start + w * 4:4], b"\xff" * w, sheet["id"])
+            face = b"".join(pixels[r*257 + 33:r*257 + 65] for r in range(8, 18))
+            self.assertNotIn(face, faces)
+            faces.add(face)
 
 
 if __name__ == "__main__":

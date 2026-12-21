@@ -2,6 +2,6 @@
   "required": true,
   "package": "es.vecino.mixin",
   "compatibilityLevel": "JAVA_21",
-  "client": ["StackNameMixin", "PauseMenuMixin", "CreativeSearchMixin"],
+  "client": ["StackNameMixin", "PauseMenuMixin", "CreativeSearchMixin", "VillagerSkinMixin"],
   "injectors": { "defaultRequire": 1 }
 }

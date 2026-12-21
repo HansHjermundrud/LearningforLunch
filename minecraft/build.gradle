@@ -35,9 +35,26 @@ processResources {
     from(indexFile) { into 'runtime' }
     filesMatching('fabric.mod.json') { expand version: project.version }
 }
+def poses = 'annoyed cheer confused doubt explain facepalm hint laugh listen panic pout proud ready relief shock side_eye sleep sorry talk tease think wink wow yes'.split(' ')
+tasks.register('validateTutor') {
+    doLast {
+        def art = file('../Spain-Handoff/Antonio')
+        def expected = poses.collect { "popups/${it}.png".toString() } + ['skin/Antonio.png']
+        expected.each { name ->
+            def source = new File(art, name)
+            if (!source.isFile()) throw new GradleException("Missing local Antonio artwork: ${name}")
+            def image = javax.imageio.ImageIO.read(source)
+            int size = name.startsWith('skin/') ? 64 : 512
+            if (image == null || image.width != size || image.height != size || !image.colorModel.hasAlpha()) {
+                throw new GradleException("Unexpected Antonio artwork format: ${name}")
+            }
+        }
+    }
+}
 processResources {
+    dependsOn validateTutor
     from('../Spain-Handoff/Antonio/popups') {
-        include '*.png'
+        include poses.collect { it + '.png' }
         into 'assets/vecino/textures/tutor'
     }
     from('../Spain-Handoff/Antonio/skin/Antonio.png') {
@@ -70,8 +87,8 @@ loom {
             server()
             source sourceSets.gametest
             vmArg '-Dfabric-api.gametest'
-            vmArg '-Dfabric-api.gametest.report-file=report.xml'
-            runDir 'build/gametest'
+            vmArg '-Dfabric-api.gametest.report-file=reports/report.xml'
+            runDir "build/gametest/${UUID.randomUUID()}"
         }
     }
 }
@@ -84,3 +101,28 @@ loom.runs {
         vmArg '-Dvecino.clientCheck=true'
     }
 }
+
+tasks.register('verifyPackage', Exec) {
+    dependsOn remapJar
+    commandLine System.getenv('VECINO_PYTHON') ?: (File.separator == '\\' ? 'python.exe' : 'python3'),
+            'verify_package.py', remapJar.archiveFile.get().asFile.absolutePath
+}
+
+// Fresh test installation only. Never change a player's options.
+tasks.named('runClientCheck') {
+    doFirst {
+        def options = file('build/client-check/options.txt')
+        if (!options.exists()) {
+            options.parentFile.mkdirs()
+            options.text = 'version:3955\nonboardAccessibility:false\npauseOnLostFocus:false\nrenderDistance:4\nsimulationDistance:5\n'
+        }
+    }
+}
+
+tasks.register('pacingCheck', JavaExec) {
+    dependsOn gametestClasses
+    classpath = sourceSets.gametest.output + sourceSets.main.output
+    mainClass = 'es.vecino.PacingCheck'
+    enableAssertions = true
+}
+check.dependsOn pacingCheck

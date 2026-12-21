@@ -17,7 +17,9 @@ final class Journal extends Screen {
     private String line="Face a bell to invite neighbours, or a local to talk. Ordinary trades still use right-click.";
     private String expression="ready",draft="",spoken="";
     private int x,y,index,turn,historyPage;
-    private boolean archive;
+    private boolean archive,searching;
+    private String query="";
+    private List<Word> matches=List.of();
     private static final String[] ARCHIVE={
         "Family letter · fiction\n‘Guardé tu carta en la caja del pan.’ I kept your letter in the bread tin.",
         "Context · Museo Reina Sofía\nDuring the Spanish Civil War, the bombing of Gernika in 1937 inspired Picasso’s Guernica.",
@@ -26,8 +28,27 @@ final class Journal extends Screen {
     };
     private boolean studying,waiting;
     private TextFieldWidget field;
-    private BlockPos bell;
+    private BlockPos bell,lantern;
     private final ArrayList<String> recent=new ArrayList<>();
+    // The same concept can return in another setting. Selection never changes a grade.
+    private static final Map<String,List<String>> TOPICS=Map.of(
+        "mine_ines_01", List.of("coal","to_light","bread","iron_pickaxe","to_repair","cave","torch"),
+        "farmer",List.of("wheat","torch","to_plant","apple","to_water_plants","bread","rain"),
+        "guard",List.of("torch","north","left","to_protect","danger","bridge","night"),
+        "baker",List.of("bread","three","to_bring","wheat","churros","apple","to_share"),
+        "trader",List.of("market","how_much","to_buy","price","apple","to_exchange","coin"),
+        "thief",List.of("bag","to_return","coin","to_hide","paper","left","street"),
+        "potter",List.of("azulejo","fire","coal","to_repair","plate","to_build","water"),
+        "musician",List.of("guitarra","to_hear","string","square","to_share","night","to_repeat"),
+        "parody",List.of("paper","to_ask_for","to_repeat","to_wait","tomorrow","who","to_understand")
+    );
+    private String topic(){
+        var local=scene.local();
+        if(!scene.helped())return local.word();
+        var choices=TOPICS.getOrDefault(local.id(),List.of("map","compass","to_return","market","bridge","to_follow","where"));
+        return choices.stream().filter(active.state.due()::contains).findFirst()
+                .orElse(choices.get(Math.floorMod(client.world.getTimeOfDay()/24000+local.seed(),choices.size())));
+    }
 
     Journal(){super(Text.literal("De guiri a vecino"));}
     @Override public boolean shouldPause(){return false;}
@@ -44,9 +65,13 @@ final class Journal extends Screen {
         x=width/2-150; y=height/2-98;
         if(client.crosshairTarget instanceof BlockHitResult hit &&
                 client.world.getBlockState(hit.getBlockPos()).isOf(Blocks.BELL)) bell=hit.getBlockPos();
+        if(client.crosshairTarget instanceof BlockHitResult hit &&
+                client.world.getBlockState(hit.getBlockPos()).isOf(Blocks.LANTERN)) lantern=hit.getBlockPos();
+        if(archive && !opts.history){ archive=false;line="Letters closed."; }
         if(opts.saveFailed) line="Settings unavailable. Restore your settings backup to reconnect your learner.";
         else if(!waiting && !active.busy){
-            if(archive && opts.history) {
+            if(searching) searchControls();
+            else if(archive && opts.history) {
                 line=ARCHIVE[historyPage];
                 button(0,0,"Previous",()->{historyPage=Math.max(0,historyPage-1);refresh();});
                 button(1,0,"Next",()->{historyPage=Math.min(ARCHIVE.length-1,historyPage+1);refresh();});
@@ -60,6 +85,44 @@ final class Journal extends Screen {
         button(2,3,"Later",this::close);
     }
     private Word selected(){return words.values().stream().skip(index).findFirst().orElseThrow();}
+    private void searchControls(){
+        field=new TextFieldWidget(textRenderer,x+9,y+101,282,18,Text.literal("Find a word in English or Spanish"));
+        field.setMaxLength(48);
+        field.setText(query);
+        field.setChangedListener(this::filter);
+        addDrawableChild(field);
+        setInitialFocus(field);
+        filter(query);
+        button(0,1,"Next match",()->{
+            if(matches.isEmpty()) return;
+            var rotated=new ArrayList<>(matches);
+            Collections.rotate(rotated,-1);
+            matches=rotated;
+            describeMatch();
+        });
+        button(1,1,"Select",()->{
+            if(matches.isEmpty())return;
+            index=new ArrayList<>(words.values()).indexOf(matches.getFirst());
+            searching=false;studying=true;browse(0);
+        });
+        button(2,1,"Back",()->{searching=false;back();});
+    }
+    private void filter(String value){
+        query=value;
+        String q=value.strip().toLowerCase(Locale.ROOT);
+        matches=words.values().stream().filter(w->w.en().toLowerCase(Locale.ROOT).contains(q)
+                || w.es().toLowerCase(Locale.ROOT).contains(q)
+                || Arrays.stream(w.aliases()).anyMatch(a->a.toLowerCase(Locale.ROOT).contains(q))).toList();
+        describeMatch();
+    }
+    private void describeMatch(){
+        if(matches.isEmpty()){line="No match. Try another spelling.";expression="confused";return;}
+        var w=matches.getFirst();
+        line=matches.size()+" matches  ·  "+w.en()+"\nType in English or Spanish.";
+        if(!query.isBlank() && !w.en().toLowerCase(Locale.ROOT).contains(query.toLowerCase(Locale.ROOT)))
+            active.exposed.add(w.id());
+        expression="think";
+    }
     private void studyControls(){
         Word w=selected();
         button(0,0,"‹ Previous",()->browse(-1));
@@ -108,13 +171,23 @@ final class Journal extends Screen {
     private void submit(){
         if(!draft.isBlank() && !active.busy) request("answer","");
     }
+    private void book(){
+        if(active.pending())request("sync","");
+        else {studying=true;browse(0);}
+    }
     private void visitControls(){
         var l=scene.local();
         if(l==null){
             if(bell!=null) button(0,0,"Invite here",()->world("invite",null,bell));
-            else button(0,0,"Find village",()->world("locate",null,null));
+            else if(lantern!=null)button(0,0,"Call Inés",()->world("mine",null,lantern));
+            else button(0,0,"Mine",()->line="Face a lantern at your mine and open the journal to invite Inés.");
             button(1,0,"Review",this::review);
-            button(2,0,"Word book",()->{studying=true;browse(0);});
+            button(2,0,"Word book",this::book);
+            if(!active.pending()) button(2,1,"Find word",()->{searching=true;refresh();});
+            var held=lookup(client.player.getMainHandStack());
+            if(held!=null && !active.pending()) button(2,2,"In hand",()->{
+                index=new ArrayList<>(words.values()).indexOf(held);book();
+            });
             button(0,1,"Locate bell",()->world("locate",null,null));
             button(1,1,"Sync",()->request("sync",""));
         } else {
@@ -128,8 +201,8 @@ final class Journal extends Screen {
             button(0,2,"Slow replay",()->{say(true);speak(spoken,-2);});
         }
         if(l==null && opts.history) button(0,2,"Letters",()->{archive=true;expression="listen";refresh();});
-        button(1,2,active.pending()?"Resume":"Practise",()->request("ask",l==null?selected().id():l.word()));
-        if(l!=null)button(2,2,"Antonio",()->{studying=true;browse(0);});
+        button(1,2,active.pending()?"Resume":"Practise",()->request("ask",l==null?selected().id():topic()));
+        if(l!=null)button(2,2,"Antonio",this::book);
     }
     private void joke(){
         var l=scene.local();
@@ -164,7 +237,16 @@ final class Journal extends Screen {
         var l=scene.local();
         String authored=scene.helped()?l.thanks():l.en();
         line=authored;
-        if(opts.model.equals("off")){line=l.goal()+"  ·  "+authored;return;}
+        if(scene.helped()){
+            var w=words.get(topic());
+            authored=scene.reputation()>=6?"We saved you a seat at the fiesta! ":
+                    scene.reputation()>=3?"Come sit with us. ":"Good to see you again. ";
+            if(level(w)>0){
+                authored+=w.example();
+                active.exposed.add(w.id());
+            } else authored+="Today’s word is “"+w.en()+"”. Ask Antonio if you fancy trying it.";
+        }
+        if(opts.model.equals("off")){line=authored;return;}
         int token=++turn;
         var context=Map.of("speaker",l,"scene","Village square, speaking to a learner",
                 "memory",scene.helped()?"Completed my request":"No completed favour",
@@ -201,19 +283,33 @@ final class Journal extends Screen {
     }
     private void request(String action,String word){
         if(active.busy)return;
+        if(!active.pending() && words.containsKey(word)) index=new ArrayList<>(words.keySet()).indexOf(word);
         turn++; studying=true; active.busy=true; refresh();
         var task=active.request(action,word,draft,opts.threshold);
         task.whenComplete((reply,error)->client.execute(()->{
             active.busy=false;
             if(active!=lesson)return;
-            if(reply!=null)active.state=reply;
+            if(reply!=null){
+                active.state=reply;
+                if(reply.pending().isEmpty() && !reply.result().isBlank()) active.exposed.add(selected().id());
+                if(!reply.word().isBlank() && words.containsKey(reply.word()))
+                    index=new ArrayList<>(words.keySet()).indexOf(reply.word());
+            }
             if(!current())return;
             if(error!=null){line="Lesson unavailable. Sync to resume. You can keep playing.";expression="sorry";}
             else {
                 line=reply.message().isBlank()?"Ready. Choose a word.":reply.message();
+                if(active.pending() && !action.equals("ask") && !action.equals("sync"))
+                    line="How do you say "+selected().en()+" in Spanish?\n"+line;
                 expression=action.equals("hint")?"hint":active.pending()?"listen":
-                        reply.independent()?"yes":reply.result().equals("pass")?"cheer":"explain";
-                if(!active.pending())draft="";
+                        !reply.result().equals("pass")?"explain":reply.independent()?"yes":"proud";
+                if(!active.pending()){
+                    draft="";
+                    if(reply.result().equals("pass")){
+                        if(reply.independent() && active.level(selected().id())==2) expression="cheer";
+                        else if(!reply.independent()) expression="explain";
+                    }
+                }
             }
             refresh();
         }));
@@ -225,7 +321,7 @@ final class Journal extends Screen {
         if(!waiting && !active.busy && children().size()==3 && !opts.saveFailed)refresh();
     }
     @Override public boolean keyPressed(int key,int scan,int mods){
-        if(studying && active.pending() && key==257){submit();return true;}
+        if(studying && active.pending() && getFocused()==field && key==257){submit();return true;}
         return super.keyPressed(key,scan,mods);
     }
     @Override public void render(DrawContext d,int mouseX,int mouseY,float delta){

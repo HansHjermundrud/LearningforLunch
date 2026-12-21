@@ -77,6 +77,14 @@ public final class VillageTest implements FabricGameTest {
             world.setBlockState(pos, Blocks.STONE.getDefaultState());
         }
         world.setBlockState(bell, Blocks.BELL.getDefaultState());
+        var lantern = bell.add(-2, 0, 0);
+        world.setBlockState(lantern, Blocks.LANTERN.getDefaultState());
+        new Village(server).populate(world, lantern, true);
+        new Village(server).populate(world, lantern, true);
+        var miners = world.getEntitiesByClass(VillagerEntity.class, new Box(lantern).expand(4),
+                actor -> actor.getCommandTags().stream().anyMatch(t -> t.startsWith("vecino.")));
+        test.assertTrue(miners.size() == 1, "Lantern must invite just one miner, even after retry");
+        var mineId = find(miners, "mine_ines_01").getUuid();
         new Village(server).invite(world, bell);
         new Village(server).invite(world, bell);
         var actors = world.getEntitiesByClass(VillagerEntity.class, new Box(bell).expand(10),
@@ -105,6 +113,7 @@ public final class VillageTest implements FabricGameTest {
         expected.removeIf(id -> !id.startsWith("vecino:"));
         test.assertTrue(offered.equals(expected), "Expected all local products, got " + offered);
         var miner = find(actors, "mine_ines_01");
+        test.assertTrue(miner.getUuid().equals(mineId), "Bell replaced the miner from the lantern");
         var ines = Vecino.cast.get("mine_ines_01");
         var player = test.createMockCreativeServerPlayerInWorld();
         var profile = UUID.randomUUID();

@@ -1,5 +1,6 @@
 # De guiri a vecino
 
+Start with the [private playtest and build guide](minecraft/README.md).
 See [development progress](docs/spain/PROGRESS.md) for the branch checkpoint.
 The original learning engine is documented in [README](README.md) and
 [the grading rules](docs/SYSTEM.md).

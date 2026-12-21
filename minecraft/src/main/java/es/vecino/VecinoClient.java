@@ -23,7 +23,8 @@ public final class VecinoClient implements ClientModInitializer {
     static Options opts;
     static Lessons lesson;
     static String caption="",pose="ready";
-    static int remaining,elapsed,safeTicks;
+    static int remaining;
+    private static Pacing pacing=new Pacing();
     private static KeyBinding journal,quiet,later,settings;
 
     static KeyBinding bind(String name,int key){
@@ -31,6 +32,7 @@ public final class VecinoClient implements ClientModInitializer {
                 InputUtil.Type.KEYSYM,key,"category.vecino"));
     }
     public void onInitializeClient() {
+        LocalSkins.register();
         journal=bind("journal",GLFW.GLFW_KEY_J);
         quiet=bind("quiet",GLFW.GLFW_KEY_K);
         later=bind("later",GLFW.GLFW_KEY_UNKNOWN);
@@ -68,7 +70,7 @@ public final class VecinoClient implements ClientModInitializer {
     }
     private static void tick(MinecraftClient c){
         if(c.player==null || c.getServer()==null || !c.isInSingleplayer()){
-            lesson=null; opts=null; remaining=elapsed=safeTicks=0;
+            lesson=null; opts=null; remaining=0; pacing=new Pacing();
             return;
         }
         if(opts==null){
@@ -94,27 +96,31 @@ public final class VecinoClient implements ClientModInitializer {
             if(c.crosshairTarget instanceof EntityHitResult hit)
                 screen.world("visit",hit.getEntity().getUuid(),null);
         }
-        elapsed++;
         if(remaining>0) remaining--;
-        if(opts.quiet || c.currentScreen!=null || !c.player.isOnGround() || c.player.isUsingItem()
+        boolean unsafe=c.currentScreen!=null || !c.player.isOnGround() || c.player.isUsingItem()
                 || c.player.hurtTime>0 || c.player.isOnFire() || c.player.isSprinting()
                 || c.options.attackKey.isPressed() || c.options.useKey.isPressed()
-                || c.player.getHealth()<10 || c.player.getAttacker()!=null){
-            safeTicks=remaining=0;
-            return;
-        }
-        safeTicks++;
-        if(safeTicks<100 || elapsed<200 || lesson.busy) return;
-        if(opts.reviewPace>0 && elapsed>=opts.reviewPace && !lesson.state.due().isEmpty()){
-            show("proud","A word from last time is ready in your journal.");
-        } else if(opts.frequency>0 && elapsed>=opts.frequency && !lesson.pending()){
-            var w=lookup(c.player.getMainHandStack());
-            if(w!=null && level(w)>0) show(opts.personality.equals("playful")?"wink":"talk",w.example());
-            else if(elapsed>=opts.frequency*2) show("ready","Open your journal when you fancy a chat.");
+                || c.player.getHealth()<10 || c.player.getAttacker()!=null;
+        if(unsafe || opts.quiet) remaining=0;
+        var w=unsafe?null:lookup(c.player.getMainHandStack());
+        var prompt=pacing.tick(opts.quiet,unsafe || lesson.busy,lesson.pending(),
+                !lesson.state.due().isEmpty(),w!=null && level(w)>0,opts.reviewPace,opts.frequency);
+        switch(prompt){
+            case REVIEW -> show("proud","A word from last time is ready in your journal.");
+            case EXAMPLE -> {
+                lesson.exposed.add(w.id());
+                if(opts.personality.equals("playful") && opts.jokes && w.id().equals("torch")
+                        && c.player.getMainHandStack().getCount()==1)
+                    show("pout","¡La última antorcha! · Your last torch!");
+                else show(opts.personality.equals("playful")?"wink":"talk",w.example());
+            }
+            case INVITATION -> show(c.world.isNight()?"sleep":"ready",
+                    opts.personality.equals("calm")?"Your journal is ready.":"Open your journal when you fancy a chat.");
+            default -> {}
         }
     }
     static void show(String expression,String line){
-        pose=expression; caption=line; remaining=opts.duration; elapsed=0;
+        pose=expression; caption=line; remaining=opts.duration;
     }
     private static void hud(DrawContext d){
         if(opts==null || remaining<=0 || opts.quiet || MinecraftClient.getInstance().options.hudHidden) return;
