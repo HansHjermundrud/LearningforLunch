@@ -868,7 +868,7 @@ class TestDocuments(Base):
         self.assertIn("'Course-notes'", out)
         self.assertIn("2 page(s)", out)
         src = next(x for x in self.topic()["prep"]["sources"] if x.get("kind") == "document")
-        self.assertEqual(src["path"], "resources/Course notes.pdf")
+        self.assertEqual(pathlib.Path(src["path"]).as_posix(), "resources/Course notes.pdf")
         self.assertIn("not digested", self.state("prep-status").stdout)
         res = self.state("source-digest", "Course-notes", stdin=json.dumps(DIGEST))
         self.assertIn("n9", res.stderr)  # proposed node is reported, not rejected

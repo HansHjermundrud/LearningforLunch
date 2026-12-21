@@ -6,9 +6,11 @@
 set -euo pipefail
 SRC="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+CLEANUP_DIR="$TMP"
+trap 'rm -rf "$CLEANUP_DIR"' EXIT
 mkdir -p "$TMP/scripts"
 cp "$SRC"/scripts/*.py "$TMP/scripts/"
+if command -v cygpath >/dev/null; then TMP=$(cygpath -m "$TMP"); fi
 cat > "$TMP/learn.config.json" <<CFG
 {"notesDir": "$TMP/vault/notes", "vizDir": "$TMP/vault/viz", "reviewsDir": "$TMP/vault/reviews",
  "exercisesDir": "$TMP/exercises", "stateDir": "$TMP/state", "timezone": "Europe/Oslo", "checkpointMinutes": 12}
@@ -73,6 +75,7 @@ $S history
 test -f state/progress.md && echo "progress.md ok"
 NOTE=$(python3 -c "import json;print(json.load(open('state/state.json'))['topics']['tcp-reliability']['note'])")
 test -f "$NOTE" && echo "note ok: $NOTE"
+if command -v cygpath >/dev/null; then NOTE=$(cygpath -m "$NOTE"); fi
 case "$NOTE" in "$TMP"/*) echo "note is inside the temp root: ok";; *) echo "FAIL: note escaped the temp root"; exit 1;; esac
 
 echo "== srs"

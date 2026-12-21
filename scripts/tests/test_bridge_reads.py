@@ -25,10 +25,10 @@ class BridgeReads(unittest.TestCase):
 
     def request(self, **request):
         return subprocess.run(
-            [sys.executable, "-I", str(PROJECT / "dashboard" / "bridge.py")],
+            [sys.executable, "-I", "-X", "utf8", str(PROJECT / "dashboard" / "bridge.py")],
             cwd=self.root, env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.root),
                                     LEARN_NOW="2026-06-01T12:00:00+00:00"),
-            input=json.dumps(request), text=True, capture_output=True, timeout=15,
+            input=json.dumps(request), encoding="utf-8", capture_output=True, timeout=15,
         )
 
     def contents(self):
