@@ -22,18 +22,30 @@ def safe(text, limit):
             and text.isprintable() and not re.search(r"[/\\@<>{}\u00a7`=]|www\.|://", text, re.I))
 
 
+def installation():
+    """Resolve a native executable and avoid inheriting application secrets."""
+    binary = os.environ.get("VECINO_CODEX") or shutil.which("codex")
+    if not binary or not Path(binary).is_absolute() or Path(binary).suffix.lower() in (".cmd", ".bat"):
+        return None, {}
+    allowed = {"PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR",
+               "APPDATA", "LOCALAPPDATA", "PATHEXT", "COMSPEC", "LANG", "CODEX_HOME", "XDG_CONFIG_HOME"}
+    env = {k: v for k, v in os.environ.items() if k.upper() in allowed and v}
+    if os.name == "nt" and not env.get("CODEX_HOME") and env.get("USERPROFILE"):
+        home = Path(env["USERPROFILE"]) / ".codex"
+        if home.is_dir():
+            env["CODEX_HOME"] = str(home)
+    return binary, env
+
+
 def request(fields, instruction, context, deadline):
     """The caller serializes requests and owns the per-session budget."""
     try:
         timeout = min(45, deadline / 1000 - time.time() - 0.5)
         if timeout <= 0:
             return None
-        binary = os.environ.get("VECINO_CODEX") or shutil.which("codex")
-        if not binary or not Path(binary).is_absolute() or Path(binary).suffix.lower() in (".cmd", ".bat"):
+        binary, env = installation()
+        if not binary:
             return None
-        allowed = {"PATH", "HOME", "USERPROFILE", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR",
-                   "APPDATA", "LOCALAPPDATA", "PATHEXT", "COMSPEC", "LANG", "CODEX_HOME", "XDG_CONFIG_HOME"}
-        env = {k: v for k, v in os.environ.items() if k.upper() in allowed}
         with tempfile.TemporaryDirectory(prefix="lfl-question-") as temp:
             spec = Path(temp) / "schema.json"
             spec.write_text(json.dumps(schema(fields)), "utf-8")
@@ -71,7 +83,7 @@ def request(fields, instruction, context, deadline):
         return None
 
 
-def generate(key, objective, fact, mode, difficulty, outcomes, forbidden, deadline):
+def generate(key, objective, fact, mode, difficulty, outcomes, forbidden, deadline, *, transport=None):
     if (not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", key) or not safe(objective, 60)
             or fact not in ("log", "torch", "chest", "bread", "stone")
             or mode not in ("name", "request")
@@ -80,7 +92,8 @@ def generate(key, objective, fact, mode, difficulty, outcomes, forbidden, deadli
     recent = [x for x in outcomes[-3:] if x in ("pass", "fail", "partial", "unknown")]
     data = dict(target=key, objective=objective, action=fact, mode=mode,
                 difficulty=difficulty, recent=recent)
-    answer = request(dict(target=[key], mode=[mode], prompt=None, hint=None,
+    send = transport if transport is not None else request
+    answer = send(dict(target=[key], mode=[mode], prompt=None, hint=None,
                           reason=["action", "repair", "transfer", "review"]),
                      "Write one short English question about the given game action. Include the exact English "
                      "objective. In name mode ask for its Spanish word, in request mode ask for a short Spanish "

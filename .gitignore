@@ -37,3 +37,6 @@ exercises/*
 /notes/**
 !/notes/**/
 !/notes/**/.gitkeep
+
+# Local Antonio connection check
+/.devtools/2b-check.json
