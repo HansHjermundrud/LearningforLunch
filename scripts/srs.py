@@ -89,7 +89,8 @@ def sm2_step(card: dict, q: int) -> None:
 
 
 def apply_grade(card: dict, q: int, day: str, kind: str = "review", independent: bool = True,
-                required_met: bool = True, note: str = "", variant: str = "", op: str | None = None) -> dict:
+                required_met: bool = True, note: str = "", variant: str = "", op: str | None = None,
+                guided_practice: bool = False) -> dict:
     """Record one graded attempt on a card and update its schedule per the rules
     in the module docstring. Returns a small outcome dict for the caller to print."""
     if kind not in KINDS:
@@ -110,7 +111,10 @@ def apply_grade(card: dict, q: int, day: str, kind: str = "review", independent:
         entry["capped"] = capped
     scheduled = False
     reason = ""
-    if q >= 3:
+    if guided_practice and kind == "practice" and not independent and required_met and q == 2:
+        entry.update(guided_practice=True, capped="assisted: not independent recall")
+        reason = "guided practice: history only"
+    elif q >= 3:
         if kind in ("practice", "repair"):
             reason = f"{kind} attempt: history only, schedule unchanged"
         elif card.get("last_graduated") == day:
@@ -146,6 +150,8 @@ def recompute_from_history(card: dict) -> None:
         q = int(h.get("q", 0))
         kind = h.get("kind", "review")
         day = h["date"]
+        if kind == "practice" and q == 2 and h.get("guided_practice"):
+            continue
         if q >= 3:
             if kind in ("practice", "repair") or card.get("last_graduated") == day or h.get("early"):
                 continue
@@ -177,6 +183,8 @@ def regrade_entry(card: dict, idx: int, q: int, reason: str, independent: bool =
     old = int(entry["q"])
     entry.setdefault("regrades", []).append({"ts": L.ts(), "from": old, "to": q, "reason": reason})
     entry["q"] = q
+    if q != 2:
+        entry.pop("guided_practice", None)
     if q >= 3:
         entry.pop("capped", None)
     recompute_from_history(card)

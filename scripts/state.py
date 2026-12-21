@@ -1495,6 +1495,10 @@ def cmd_record(args):
             readiness, why = override, data["reason"]
         else:
             readiness, why = _derive_readiness(check, variant["id"], result, independent, assistance, missed, attempt["misconception"])
+        # Optional guided rehearsal after an earlier success isn't a new
+        # retention test. Keep the capped evidence, including its card link.
+        guided_practice = (data.get("practice_history_only") is True and attempt["kind"] == "practice"
+                           and result == "pass" and not independent and not missed and quality == 2)
         covered = data.get("covered", True)
         if covered and attempt["kind"] != "review":
             node["coverage"] = "covered"
@@ -1503,12 +1507,12 @@ def cmd_record(args):
             node["check"] = check["type"]
         if attempt["kind"] == "review":
             node["retention"] = "demonstrated" if result == "pass" and independent else "needs_review"
-        else:
+        elif not guided_practice:
             node["readiness"] = readiness
             node["readiness_note"] = why
         if data.get("summary"):
             node["summary"] = data["summary"]
-        elif attempt["kind"] != "review":
+        elif attempt["kind"] != "review" and not guided_practice:
             node["summary"] = (f"{check['id']}/{variant['id']} {result} q{quality}" + (f", help {assistance}" if assistance != 'none' else "")
                                + (f"; {attempt['misconception']}" if attempt["misconception"] else ""))
         if data.get("revisit"):
@@ -1528,6 +1532,7 @@ def cmd_record(args):
                 card_msg = f"card {card['id']}"
             skind = attempt["kind"] if attempt["kind"] in L.ATTEMPT_KINDS else "initial"
             outcome = R.apply_grade(card, quality, L.today(), kind=skind, independent=independent, required_met=not missed,
+                                    guided_practice=guided_practice,
                                     note=attempt["misconception"] or data.get("note", ""), variant=variant["id"], op=op)
             card.pop("needs_replacement_check", None)
             card["history"][-1]["attempt"] = attempt["id"]
