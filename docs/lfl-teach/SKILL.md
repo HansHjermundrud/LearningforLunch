@@ -110,7 +110,7 @@ Show the prose and exactly the saved question once. End the turn.
 
 For a genuinely ambiguous response ask a neutral clarification before saving
 the answer. Keep the question open. A clear incomplete answer is evidence.
-Run `answer "Actual learner response"` once, then inspect `pending --keys`
+Run `answer -- "Actual learner response"` once, then inspect `pending --keys`
 privately. Compare meaning against required points, accepted alternatives,
 disqualifiers and assistance. Accept equivalent reasoning and valid paraphrases.
 Require exact spelling only when it is the objective. Never change the key
@@ -128,7 +128,8 @@ question, answer and feedback. Never override assistance, readiness or promotion
 * 2 covers partial understanding, missing required evidence or substantial help.
   Use 1 for a clear wrong answer and 0 for an explicit blank or “I don't know”.
   Respect engine caps. Treat a lucky guess or recognition on a production
-  objective as provisional. Confirm independently before relying on it.
+  objective as provisional. Ask for reasoning before accepting a guess.
+  Score missing explanations as partial. Confirm independently before relying on it.
 
 After saving, give a specific verdict, what worked and what to change with a
 reason. Include the actual score during review or on request. Continue in
@@ -164,8 +165,11 @@ and credentials out of lesson records.
 
 For supplied documents use `source-add`, `source-digest` with the engine digest
 schema and `source-show`. Preserve page references and check for changes. For
-programming follow the [exercise protocol](../../.claude/skills/code-task/SKILL.md)
-for `scripts/exercise.py new`, `validate` and `check` in the correct root.
+programming set CLAUDE_PROJECT_DIR to the current project for exercise.py.
+Use `python -X utf8 scripts/exercise.py new --topic SLUG --name NAME --lang python`.
+Prepare real tests, a private .reference folder with correct and flawed files
+and expect.json mapping each name to PASS or FAIL. Run `validate DIR` before
+handing out the task and `check DIR --file FILE` on each learner retry.
 Keep reference solutions private. Preserve each attempt, ask for reasoning and
 record evidence through the tutor. Use diagrams when helpful and inspect the
 rendering before showing it.
