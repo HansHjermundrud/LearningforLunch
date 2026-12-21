@@ -26,3 +26,14 @@ Inspect the timestamp and status in the ignored `.devtools/2b-check.json`. A fre
 4. Verify replies, feedback and adapted follow-up in game.
 5. Restart and verify progress, assistance and pending state.
 6. Team D should independently verify normal survival, all twenty requested scenarios, regression suites and packaging. Separate simulated and live evidence. Stop before Stage 2C.
+
+## 2B.2 verified through Check Antonio Lesson.cmd
+
+A signed-in Windows run used three real App Server turns and a disposable LFL profile. A synthetic log of that interaction follows.
+
+- Antonio asked “¡Que no se ve nada! How do you say torch in Spanish?”
+- The test submitted “Para iluminar la cueva, llevo una antorcha en la mochila.”
+- Antonio replied “«Antorcha» es justo la palabra. ¡Espero que no la lleves encendida en la mochila! 😂”
+- Reopening LFL under a new session and replaying the answer preserved the revision. The next question used that pass from history and asked “¡Otra cueva a oscuras! How would you ask me for a torch in Spanish?”
+
+This was an automated Python test. Minecraft restart and human gameplay are outstanding. 34 worker regression tests and six additional simulated learning-loop tests passed. The restricted environment still cannot access Windows Credential Manager for Git pushes. Next gate is 2B.3.

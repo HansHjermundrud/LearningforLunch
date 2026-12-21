@@ -22,17 +22,17 @@ REPAIR = {"wood": "Think of a tree trunk beside a stone wall. Name the wood in S
           "chest": "Where could a miner store spare tools? Say chest in Spanish."}
 
 
-def provider(function, *args):
+def provider(function, *args, **kwargs):
     # Load only the installed adapter next to this file, never a learner script.
     import importlib.util
     spec = importlib.util.spec_from_file_location("codex_tutor", Path(__file__).with_name("codex_tutor.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return getattr(module, function)(*args)
+    return getattr(module, function)(*args, **kwargs)
 
 
-def generate(*args):
-    return provider("generate", *args)
+def generate(*args, **kwargs):
+    return provider("generate", *args, **kwargs)
 
 
 def assess(*args):
@@ -102,7 +102,8 @@ def prepare(folder):
 
 
 class Lesson:
-    def __init__(self, folder, words, deadline):
+    def __init__(self, folder, words, deadline, transport=None):
+        self.transport = transport
         self.folder = folder
         self.deadline = deadline
         self.words = words
@@ -142,6 +143,15 @@ class Lesson:
                   expected_rev=self.data["rev"])
         self.refresh()
 
+    def learner_state(self, key, assisted):
+        # Keep raw answers, profile IDs, dates and session tokens local.
+        fields = ("result", "independent", "misconception", "kind", "check")
+        history = [a for a in self.attempts if a["node"] == key]
+        selected = self.data["due"]["selected"]
+        due = any(c["node"] == key and c["id"] in selected for c in self.data["cards"])
+        return dict(history=[{k: a.get(k) for k in fields} for a in history[-5:]],
+                    due=due, assisted=bool(assisted))
+
     def ask(self, req):
         ambient = req["action"] == "opportunity"
         key = FACTS[req["fact"]] if ambient else req["word"]
@@ -158,7 +168,17 @@ class Lesson:
         mode = "name"
         if due:
             mode = min(due, key=lambda c: c["due"])["check"].split("/")[-1]
-            require(mode in ("name", "request"))
+            require(mode in ("name", "request", "explain"))
+        elif ambient and self.transport is not None and req.get("live") is True:
+            # An independent demonstration unlocks the next production task.
+            # A failure or assisted answer keeps the current objective open.
+            for skill in ("name", "request", "explain"):
+                last = next((a for a in reversed(history) if a["check"] == skill), None)
+                if not last or last["result"] != "pass" or not last["independent"]:
+                    mode = skill
+                    break
+            else:
+                return
         elif (ambient and history and history[-1]["result"] == "pass" and history[-1]["independent"]
               and difficulty != "gentle"):
             mode = "request"
@@ -181,16 +201,21 @@ class Lesson:
         aliases = word.get("aliases", [])
         live = False
         if ambient and req.get("live") is True:
+            options = {}
+            if self.transport is not None:
+                options.update(transport=self.transport, state=self.learner_state(key, req.get("exposed")))
             try:
                 turn = generate(key, word["en"], req["fact"], mode,
                                 "normal" if difficulty == "steady" else difficulty,
-                                [a["result"] for a in history[-3:]], [word["es"], *aliases], self.deadline)
+                                [a["result"] for a in history[-3:]], [word["es"], *aliases], self.deadline, **options)
                 if turn:
                     prompt, hint = turn["prompt"], turn["hint"]
                     live = True
             except (ImportError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
                 pass
-        required = [word["es"]] + (["request"] if mode == "request" else [])
+        if mode == "explain" and not live:
+            return
+        required = [word["es"]] + ([mode] if mode != "name" else [])
         # The immutable inline check carries the exact prompt, accepted forms,
         # skill and provenance across restarts, even after a word bank update.
         self.write(["ask", key, "--check", mode, "--kind", kind, "--adhoc"],
@@ -202,6 +227,24 @@ class Lesson:
         rubric = pending["key"]
         word = self.words[pending["node"]]
         mode = pending["check"]
+        if self.transport is not None and req.get("live") is True:
+            review = provider("evaluate", word["en"], mode, pending["question"], text, self.deadline,
+                              transport=self.transport,
+                              state=self.learner_state(pending["node"], pending["assistance"]))
+            if not review:
+                return None, "Assessment unavailable. Please retry.", False
+            verdict = review["verdict"]
+            if verdict == "clarify":
+                if (review.get("assistance") == "hint" and not pending["assistance"]
+                        and self.data["stage"] == "question"):
+                    self.write(["hint", "--level", "nudge"])
+                return None, review["feedback"], True
+            require(verdict in ("pass", "partial", "fail"))
+            self.feedback = review["feedback"]
+            tag = review.get("misconception", "")
+            return verdict, "" if tag == "none" else tag, True
+        if mode == "explain":
+            return None, "Reconnect to assess your explanation.", False
         valid = {normalize(v) for v in [rubric["answer"], *rubric.get("accepted", word.get("aliases", []))]}
         value = normalize(text)
         plain = value.removesuffix(" por favor").rstrip(",")
@@ -232,10 +275,11 @@ class Lesson:
         action = req["action"]
         message, attempt = "", {}
         p = self.pending
+        self.feedback = ""
         clarify = assessed = False
         if action in ("ask", "opportunity") and not p:
             self.ask(req)
-            if req.get("exposed"):
+            if self.pending and req.get("exposed"):
                 self.write(["hint", "--level", "nudge"])
         elif action in ("hint", "answer", "unknown"):
             # A completed pending ID is itself the durable receipt.
@@ -259,7 +303,7 @@ class Lesson:
                         text, result = "I don't know", "unknown"
                     else:
                         require(isinstance(text, str) and len(text) <= 160 and normalize(text))
-                        result, reason, assessed = self.evaluate(p, text, req)
+                        result, reason, assessed = self.evaluate(self.pending, text, req)
                     if not result:
                         message, clarify = reason, True
                     else:
@@ -267,7 +311,7 @@ class Lesson:
                             self.write(["answer", "--", text])
                             require(self.pending and self.pending["id"] == p["id"])
                         self.write(["record"], dict(op="spanish-" + p["id"], misconception=reason,
-                                   result=result, quality=5 if result == "pass" else 1,
+                                   result=result, quality={"pass": 5, "partial": 2}.get(result, 1),
                                    note=req["session"], promote=True, practice_history_only=True))
                         attempt = next(a for a in self.attempts if a["pending"] == p["id"])
             if attempt and not self.pending:
@@ -276,11 +320,14 @@ class Lesson:
                 message += word["es"] + " — " + word["example"]
                 if attempt.get("misconception") == "wood-stone":
                     message = "Piedra is stone. Madera is wood. " + word["example"]
+        if self.feedback:
+            message = self.feedback
         p = self.pending or {}
         due = set(self.data["due"]["selected"])
         return dict(ok=True, rev=self.data["rev"], pending=p.get("id", ""),
                     question=p.get("question", ""), mode=p.get("check", ""), choices=[],
-                    live=assessed or bool(p.get("key", {}).get("live")), clarify=clarify,
+                    live=assessed if action == "answer" else bool(p.get("key", {}).get("live")),
+                    clarify=clarify,
                     word=p.get("node", ""), message=message or p.get("question", ""),
                     levels=levels(self.attempts, req.get("threshold", 2)),
                     due=list(dict.fromkeys(c["node"] for c in self.data["cards"] if c["id"] in due)),
@@ -288,7 +335,7 @@ class Lesson:
                     independent=attempt.get("independent", False))
 
 
-def run(req, profiles, bank):
+def run(req, profiles, bank, *, transport=None):
     require(req["v"] == 1 and req["action"] in ("sync", "ask", "opportunity", "hint", "answer", "unknown"))
     if req["action"] == "opportunity":
         require(req["fact"] in FACTS)
@@ -303,7 +350,7 @@ def run(req, profiles, bank):
         for text in (word["es"], word["en"], word["example"], *word.get("aliases", [])):
             require(isinstance(text, str) and 0 < len(text.strip()) <= 256)
     deadline = min(time.time() * 1000 + 80000, req.get("deadline", float("inf")))
-    return Lesson(profiles.resolve() / req["profile"], words, deadline).handle(req)
+    return Lesson(profiles.resolve() / req["profile"], words, deadline, transport).handle(req)
 
 
 if __name__ == "__main__":
