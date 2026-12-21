@@ -28,17 +28,7 @@ def main():
             raise L.LearnError("Unsupported engine module")
         expected = request.get("expected_rev")
         if expected is not None:
-            # The revision check is INSIDE the engine's write lock, not a
-            # separate check-then-write. A stale client cannot overwrite
-            # a question that another client has just changed.
-            original_enter = L.Store.__enter__
-            def guarded_enter(self):
-                original_enter(self)
-                if self.write and int(self.state.get("rev", 0)) != int(expected):
-                    self.__exit__(None, None, None)
-                    raise L.ConflictError("The lesson changed. Refresh and review the current question before trying again.")
-                return self
-            L.Store.__enter__ = guarded_enter
+            L.Store.expected_rev = int(expected)
         payload = request.get("stdin")
         payload = json.dumps(payload, ensure_ascii=False) if isinstance(payload, (dict, list)) else (payload or "")
         sys.stdin = io.StringIO(payload)

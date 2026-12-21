@@ -342,8 +342,6 @@ def cmd_validate(args, root: pathlib.Path):
             print(f"MISSING {name}")
             problems += 1
             continue
-        work = folder / ".validate"
-        work.mkdir(exist_ok=True)
         # Python's runner imports the stem. A leading dot means relative import.
         with tempfile.NamedTemporaryFile(dir=folder, prefix="_validate_", suffix=src.suffix,
                                          delete=False) as handle:
@@ -364,9 +362,6 @@ def cmd_validate(args, root: pathlib.Path):
         if not ok:
             problems += 1
             print("      " + "\n      ".join(output.splitlines()[-5:]))
-        shutil.rmtree(work, ignore_errors=True)
-    for stray in folder.glob(".attempts/*validate*"):
-        stray.unlink()
     if problems:
         raise L.LearnError(f"{problems} validation problem(s); do not hand this exercise out yet")
     print("exercise validated: reference passes, flawed variants behave as expected")
