@@ -1,31 +1,25 @@
-# De guiri a vecino · resume here
+# Antonio-only foundation · Stage 2A
 
-**Milestone B private playtest candidate** on `spanish-minecraft-mod`. Last code checkpoint f02b6ab. See [installation and recovery](../../minecraft/README.md) and [test evidence](TESTING.md). Owner approval is pending. The weekly allowance was unavailable.
+Work stays on spanish-minecraft-mod. The original committed tip was 4051e5a. Local branches recovery/antonio-only-4051e5a and recovery/antonio-only-wip protect the original tree and uncommitted pre-cleanup work (ec0b234). Neither recovery reference is for publication.
 
-## Recovery and Git
+## Scope
 
-- Verified `origin` is `HansHjermundrud/LearningforLunch`. Initial branch tip 763bdc9 and origin/main 0a96e84 had independent roots. The original snapshot is protected by local branch `recovery/spain-763bdc9`. History connection ee8d97f retained the complete development tree. No writes to main and no history rewrites.
-- The ZIP was already tracked at the pushed branch tip. 14a66b1 removed it from the index, preserving its local copy. Old history still contains the ZIP. Local exclusions in .git/info/exclude cover Spain-Handoff.zip, Spain-Handoff/, .codex/ and .devtools/. Keep the original archive, references, local build products, learner profiles and credentials private.
-- Push blocked by Windows Credential Manager. No remote checkpoint confirmed. Retry only with authenticated access. Verify branch, remote and ancestry again, then use a normal push to `HEAD:refs/heads/spanish-minecraft-mod`. Never force. Fetch worked with `git -c http.sslBackend=openssl fetch origin`.
+The Fabric mod loads only on clients. Its singleplayer tutor reads action statistics from the integrated server. The three client mixins cover pause settings, translated stack labels and matching translated names in creative search. The private learner directory and mod ID are unchanged. There is no server entry point, gameplay registry, custom recipe data or entity manipulation in the production mod. The asset set consists of Antonio's skin and 24 expressions, two control locales and the vocabulary bank. All 220 word IDs remain compatible with saved lessons. Nine obsolete item associations were removed.
 
-## Checkpoints
+Removed the custom settlement, residents, character assets, social state, trading, custom objects, crafting data, journal, dialogue providers, obsolete tools and old bundle generator. The J phrase card and R question interface already present in the work in progress remain. The game worker calls the same evidence, transaction and scheduling modules used by the [standalone tutor](../LFL-PROGRESS.md). Successful assisted practice stays in history without creating a false lapse. No Stage 2B work.
 
-| Revision | Work and verification |
-|---|---|
-| 14a66b1 | Dedicated cleanup. Removed presentation server, demos, UI and launchers. Retained dashboard/bridge.py, core, teaching tools and tests. Four isolated bridge checks passed before and after. Do not repeat cleanup. |
-| 31a3487 | Git Bash path and UTF-8 fixes. Smoke script passed in a temporary root. |
-| 20be9bf, 685b4e0 | Isolated learning and optional speech workers. Preview assistance, replay and recovery verified. |
-| 30dc28b | First Fabric project, settlement, journal, settings, word bank, recipes and tests. |
-| 4d8e420 | Batched invitation save with retry after a real Windows lock, lantern route, resident textures, visitor selection, search and pacing. Both Minecraft server tests and full 18-phase client rehearsal passed. |
-| 8e9b256 | Integrated upstream scheduling, regrading, executable modes and Windows support. 71 Python suite passes, one GCC skip, 10 adapter and provider passes. |
-| f02b6ab | Final build, 2/2 Minecraft server tests, 18 client phases and package verification passed. Bilingual layout, stale reply handling, quiet mode and private bundle. Verified all 12 package checksums, the seven worker files and 24 portrait bytes against local sources. |
+## Reproduce
 
-## Local outputs
+Use the [development guide](../../minecraft/README.md). Run core and [worker tests](../../worker/README.md) in a disposable checkout. Include Git Bash on PATH for exercise checks. The local run used Python 3.12, Java 21, an isolated Gradle build directory and an optional Spanish speech library outside Git.
 
-- `minecraft/build/distributions/vecino-private-playtest.zip` includes the mod, checksums, guide and recipes. Keep private for the two owners.
-- JAR `minecraft/build/libs/vecino-0.1.0.jar` has SHA-256 `e59a7e71468b0dc42691ac64343ea13de38dd7f56f78699f46cee6c798cd1a01`.
-- From the checkout root on this machine run `.devtools\run.cmd build verifyPackage runGameTest runClientCheck --continue` then `python minecraft/package_playtest.py`. The local helper uses a temporary drive alias for a Windows ZipFS issue. Logs and screenshots are ignored. On another machine use the Gradle wrapper instructions in the guide. Read the local Spain-Handoff/START-HERE.md, inspect git status and verify this checkpoint before resuming.
+- Core suite including Stage 1 restart, regrade, document and exercise checks, 78 passed out of 79. GCC missing for the C/OpenMP check.
+- Worker suite, 21 passed including real Spanish PCM synthesis without playback and mocked Codex responses. Earlier CLI probe returned offline. No live model or human-heard voice claim.
+- Source audit, four checks passed. The old JAR failed the new allowlist as expected. The replacement contains 18 classes and seven runtime source files verified against the checkout. No test classes or obsolete assets. Private artwork is not in Git.
+- Fabric server, two tests passed. Vanilla crafting yields four planks from one oak log. The test farmer retained vanilla trade outputs. The registry and recipe checks found no mod entries.
+- Earlier hidden mouse automation failed to harvest a log. The replacement client test stages a log and calls the integrated server's vanilla survival harvest operation. No direct HUD call or synthetic statistic. It is an automated test, not a normal player playthrough.
+- Client run passed after switching from mouse simulation to a staged survival harvest. The automatic wood caption appeared in 0.347 seconds with speech muted. J showed two controls at two scales. R, ignore, escape, reload, incorrect answer and unchanged inventory passed. The transient vanilla item-name overlay can touch the English subtitle.
+- Compatibility test used a second copy of a disposable development world. After saving, the copied region files still held 15 villager records and the same 20 legacy tags, 10 named villagers were visible and the old ledger bytes were unchanged. Minecraft reported unknown items and failed to load affected offers. The saved level.dat went from 24 occurrences of the removed namespace to zero. Never open an original modded save with this build. All 27 source fixture files except the excluded session lock matched the untouched reference copy.
 
-## Next action
+## Restart
 
-Complete the authenticated branch push when available. Then collect both owners’ one-hour survival reports and address the largest interruption before expanding beyond B. Live voice and provider services remain unverified. No paid inference was requested.
+The scheduling fix is 6b5f8fa. The client-only cleanup is 5a6bb77. The tested release JAR SHA-256 is 5aef2b207c4eb3a4825d39a87a97564727650bceebdcf4586601b1d8845d43e7. The previous local binaries were moved out of the output paths. Stage 2A ends here. Keep future redesign work separate.
