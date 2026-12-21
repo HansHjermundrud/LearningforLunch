@@ -454,6 +454,19 @@ class TestSrsRules(Base):
     def card(self, cid):
         return next(c for c in self.deck_json()["cards"] if c["id"] == cid)
 
+    def test_prelettered_mcq_options_are_lettered_once(self):
+        cid = self.srs("add", "--topic", "t", "--type", "mcq", "--q", "Which?", "--a", "B) right",
+                       "--options", "A) wrong|B) right|C) also wrong|D) I don't know").stdout.strip()
+        c = self.card(cid)
+        self.assertEqual(c["options"], ["wrong", "right", "also wrong", "I don't know"])
+        self.assertEqual(c["answer"], "right")
+        text = next(x for x in json.loads(self.srs("due", "--json", now="2026-09-27T09:00:00+02:00").stdout)["selected"]
+                    if x["id"] == cid)["ask_text"]
+        opts = [l for l in text.splitlines() if l[:2] in ("A)", "B)", "C)", "D)", "E)")]
+        self.assertEqual(len(opts), 4, text)
+        self.assertEqual(opts[-1], "D) I don't know")
+        self.assertFalse(any(l[3:].lstrip()[:2] in ("A)", "B)", "C)", "D)") for l in opts), text)
+
     def test_same_day_success_does_not_graduate_twice(self):
         cid = self.make_card()
         self.srs("grade", cid, "5", "--kind", "initial")
@@ -488,6 +501,20 @@ class TestSrsRules(Base):
         self.srs("grade", cid, "2", "--kind", "review", now="2026-10-02T09:00:00+02:00")
         c = self.card(cid)
         self.assertEqual((c["reps"], c["interval"], c["due"], c["lapses"]), (0, 1, "2026-10-03", 1))
+
+    def test_first_pass_after_lapse_waits_three_days_for_4_and_5(self):
+        cid = self.make_card()
+        self.srs("grade", cid, "2", "--kind", "initial")  # lapse, due 09-26
+        self.srs("grade", cid, "4", "--kind", "review", now="2026-09-26T09:00:00+02:00")
+        c = self.card(cid)
+        self.assertEqual((c["reps"], c["interval"], c["due"]), (1, 3, "2026-09-29"))
+        other = self.make_card()
+        self.srs("grade", other, "2", "--kind", "initial")
+        self.srs("grade", other, "3", "--kind", "review", now="2026-09-26T09:00:00+02:00")
+        self.assertEqual((self.card(other)["interval"], self.card(other)["due"]), (1, "2026-09-27"), "a 3 stays at 1 day")
+        fresh = self.make_card()
+        self.srs("grade", fresh, "5", "--kind", "initial")
+        self.assertEqual(self.card(fresh)["interval"], 1, "a card's very first pass is still 1 day")
 
     def test_early_review_does_not_accelerate(self):
         cid = self.make_card()
@@ -562,6 +589,39 @@ class TestSrsRules(Base):
         data = json.loads(self.srs("due", "--json", "--all", now="2026-09-30T09:00:00+02:00").stdout)
         self.assertEqual(len(data["selected"]), 6)
 
+    def test_followup_card_references_and_follows_its_parent(self):
+        parent = self.srs("add", "--topic", "t", "--type", "short", "--q", "Can this loop get parallel for? last = b[i]",
+                          "--a", "no", "--points", "race on last").stdout.strip()
+        child = self.srs("add", "--topic", "t", "--type", "short", "--q", "Now private(last) is added. What is last after the loop?",
+                         "--a", "unchanged", "--points", "private copy").stdout.strip()
+        # make the child older-due so it would sort first without the link
+        self.srs("grade", child, "1", "--kind", "initial")
+        self.srs("grade", parent, "1", "--kind", "initial", now="2026-09-26T09:00:00+02:00")
+        later = "2026-09-30T09:00:00+02:00"
+        data = json.loads(self.srs("due", "--json", "--all", now=later).stdout)
+        self.assertEqual([c["id"] for c in data["selected"]], [child, parent])
+        self.assertNotIn("Builds on", data["selected"][0]["ask_text"])
+        self.srs("link", child, "--follows", parent)
+        data = json.loads(self.srs("due", "--json", "--all", now=later).stdout)
+        self.assertEqual([c["id"] for c in data["selected"]], [parent, child])
+        self.assertTrue(data["selected"][1]["ask_text"].startswith("*Builds on an earlier question:* Can this loop get parallel for?"))
+        self.srs("link", child, "--context", "the loop that writes last = b[i] in every iteration")
+        data = json.loads(self.srs("due", "--json", "--all", now=later).stdout)
+        self.assertIn("the loop that writes last = b[i]", data["selected"][1]["ask_text"])
+        self.assertNotEqual(self.srs("link", child, "--follows", "nope", expect=None).returncode, 0)
+        self.srs("link", child, "--clear")
+        self.assertNotIn("follows", self.card(child))
+
+    def test_followup_check_promotes_with_reference(self):
+        out = self.py("""
+            import json, srs
+            check = {"id": "q2", "type": "short", "follows": "q1", "context": "same packet trace",
+                     "variants": [{"id": "v1", "question": "Now one packet is lost. What happens?", "answer": "retransmit", "required": ["retransmit"]}]}
+            card = srs.card_from_check("t", "n1", check, set())
+            print(json.dumps([card["follows"], card["context"]]))
+        """).stdout
+        self.assertEqual(json.loads(out), ["n1/q1", "same packet trace"])
+
     def test_srs_grade_review_flags_node_retention(self):
         self.start_lesson()
         self.state("ask", "n1")
@@ -573,6 +633,66 @@ class TestSrsRules(Base):
         self.assertEqual((n["coverage"], n["readiness"], n["retention"]), ("covered", "ready", "needs_review"))
         self.srs("grade", cid, "5", "--kind", "review", now="2026-09-28T10:00:00+02:00")
         self.assertEqual(self.node("n1")["retention"], "demonstrated")
+
+    def test_regrade_lesson_attempt_updates_attempt_card_readiness_and_next(self):
+        self.start_lesson()
+        self.state("ask", "n1")
+        self.record({"result": "partial", "required_missed": ["independent routing"]})
+        self.assertEqual(self.node("n1")["readiness"], "needs_repair")
+        self.assertIn("Repair n1", self.topic()["next"])
+        out = self.state("regrade", "4", "--reason", "learner: routing was implied").stdout
+        self.assertIn("regraded 2 -> 4", out)
+        a = self.topic()["attempts"][0]
+        self.assertEqual((a["result"], a["quality"], a["required_missed"]), ("pass", 4, []))
+        self.assertEqual(a["regrades"][0]["from"], 2)
+        n = self.node("n1")
+        self.assertEqual(n["readiness"], "ready")
+        self.assertTrue(n["summary"].startswith("q1/v1 pass q4"))
+        self.assertNotIn("Repair n1", self.topic()["next"])
+        c = self.deck_json()["cards"][0]
+        self.assertEqual((c["history"][0]["q"], c["reps"], c["lapses"], c["due"]), (4, 1, 0, "2026-09-26"))
+        self.assertIn("already graded 4", self.state("regrade", "4", "--reason", "again").stdout)
+        self.assertEqual(len(self.topic()["attempts"][0]["regrades"]), 1)
+
+    def test_regrade_of_assisted_answer_needs_independent(self):
+        self.start_lesson()
+        self.state("ask", "n1")
+        self.state("hint")
+        self.state("hint")
+        self.record({"result": "pass", "quality": 5})
+        res = self.state("regrade", "4", "--reason", "too strict", expect=1)
+        self.assertIn("--independent", res.stderr)
+        self.state("regrade", "4", "--reason", "hint only rephrased the question", "--independent")
+        a = self.topic()["attempts"][0]
+        self.assertEqual((a["quality"], a["assistance"], a["independent"]), (4, "clarify", True))
+        self.assertEqual(self.node("n1")["readiness"], "ready")
+
+    def test_regrade_review_grade_undoes_lapse_and_retention(self):
+        self.start_lesson()
+        self.state("ask", "n1")
+        self.record({"result": "pass", "quality": 5})
+        cid = self.deck_json()["cards"][0]["id"]
+        later = "2026-09-26T10:00:00+02:00"
+        self.srs("grade", cid, "2", "--kind", "review", now=later)
+        c = self.card(cid)
+        self.assertEqual((c["lapses"], c["due"]), (1, "2026-09-27"))
+        self.assertEqual(self.node("n1")["retention"], "needs_review")
+        self.state("regrade", "4", "--reason", "learner: the answer met the key", now=later)
+        c = self.card(cid)
+        self.assertEqual((c["history"][-1]["q"], c["lapses"], c["reps"], c["interval"], c["due"]), (4, 0, 2, 6, "2026-10-02"))
+        self.assertEqual(self.node("n1")["retention"], "demonstrated")
+        self.assertEqual(self.topic()["attempts"][0]["quality"], 5, "the lesson attempt is untouched")
+
+    def test_regrade_older_attempt_leaves_superseded_readiness(self):
+        self.start_lesson()
+        self.state("ask", "n1")
+        self.record({"result": "fail"})
+        first = self.topic()["attempts"][0]["id"]
+        self.state("ask", "n1", "--kind", "repair")
+        self.record({"result": "pass", "readiness": "provisional", "reason": "repair pass"})
+        self.state("regrade", "4", "--reason", "first answer was fine", "--target", first)
+        self.assertEqual(self.topic()["attempts"][0]["quality"], 4)
+        self.assertEqual(self.node("n1")["readiness"], "provisional", "a later attempt decides readiness")
 
     def test_review_grade_updates_node_retention_not_readiness(self):
         self.start_lesson()
