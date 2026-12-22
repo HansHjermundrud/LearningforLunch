@@ -23,7 +23,7 @@ final class AnswerScreen extends Screen {
     @Override public boolean shouldPause(){return false;}
     @Override protected void init(){
         String draft=input==null?"":input.getText();
-        int x=width/2-130,y=height/2+10;
+        int x=width/2-130,y=centerY()+10;
         input=new TextFieldWidget(textRenderer,x,y,260,20,Text.literal(chat?"Question":"Answer"));
         input.setMaxLength(120);input.setText(draft);
         addDrawableChild(input);setInitialFocus(input);
@@ -45,6 +45,10 @@ final class AnswerScreen extends Screen {
         }).dimensions(x+122,y+25,80,20).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Later"),b->close())
             .dimensions(x+206,y+25,54,20).build());
+    }
+    private int centerY(){
+        // Reserve the top tutorial row and keep health and hunger visible below the buttons.
+        return Math.max(height/2,Math.min(151,height-116));
     }
     private void submit(){
         String value=input.getText().strip();
@@ -99,7 +103,7 @@ final class AnswerScreen extends Screen {
                 default -> mood;
             };
         }
-        void draw(DrawContext d,int x,int y){
+        void draw(DrawContext d,int x,int y,int size){
             double t=(System.nanoTime()-since)*1e-9;
             boolean waiting=mood.equals("waiting");
             double breath=Math.sin(t*2.6);
@@ -113,6 +117,7 @@ final class AnswerScreen extends Screen {
             var m=d.getMatrices();
             m.push();
             m.translate(x,(float)(y-breath-lift),0);
+            m.scale(size/62f,size/62f,1);
             d.drawTexture(Vecino.id("textures/tutor/"+frame(t)+".png"),0,0,62,62,0,0,512,512,512,512);
             m.pop();
             if(waiting)for(int i=0;i<3;i++){
@@ -133,7 +138,8 @@ final class AnswerScreen extends Screen {
         if(active.busy)mood="waiting";
         else if(!reacting && !input.getText().isEmpty())mood="typing";
         if(!mood.equals(portrait.mood))portrait.react(mood);
-        portrait.draw(d,cx-132,(top+25+cy+5-62)/2);
+        int size=Math.min(62,cy-top-23);
+        portrait.draw(d,cx-101-size/2,(top+25+cy+5-size)/2,size);
     }
     private void drawChat(DrawContext d,int cx,int cy){
         String message=active.busy?"Thinking…":feedback;
@@ -151,7 +157,11 @@ final class AnswerScreen extends Screen {
     private int beginMessage(DrawContext d,int cx,int cy,int count,String title,String source){
         int spacing=Math.clamp((cy-30)/Math.max(1,count),textRenderer.fontHeight,13);
         int content=count*spacing+4;
-        int top=Math.max(3,Math.min(cy-87,cy-26-content));
+        // Two stacked vanilla notifications occupy the first 64 scaled pixels.
+        int top=Math.max(Math.min(66,cy-84),Math.min(cy-87,cy-26-content));
+        if(cy<150 && count<=4)top=66;
+        spacing=Math.clamp((cy-top-27)/Math.max(1,count),textRenderer.fontHeight,13);
+        content=count*spacing+4;
         panel(d,cx,cy,top,title,source);
         int y=Math.max(top+29,(top+29+cy+5-content)/2);
         beginText(d,cx+130-textWidth(),y,cy+5,content);
@@ -187,8 +197,8 @@ final class AnswerScreen extends Screen {
         d.getMatrices().pop();
     }
     @Override public void render(DrawContext d,int x,int y,float delta){
-        if(chat)drawChat(d,width/2,height/2);
-        else drawLesson(d,width/2,height/2);
+        if(chat)drawChat(d,width/2,centerY());
+        else drawLesson(d,width/2,centerY());
         for(var child:children())if(child instanceof net.minecraft.client.gui.Drawable w)w.render(d,x,y,delta);
     }
 }

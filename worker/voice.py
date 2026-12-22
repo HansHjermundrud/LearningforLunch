@@ -1,6 +1,5 @@
 """Local Spanish speech only. Captions stay available without a voice."""
 import json
-import ctypes
 import io
 import os
 from pathlib import Path
@@ -60,61 +59,48 @@ try {
 """
 
 
-def spanish_wav(directory, line, volume, speed):
-    """Render with an explicitly configured eSpeak NG installation, without playback."""
-    base = Path(directory)
-    if not base.is_absolute() or not (base / "espeak-ng-data").is_dir():
-        raise ValueError("Expected an absolute eSpeak NG installation directory")
-    lib = ctypes.CDLL(str(base / "espeak-ng.dll"))
-    # Synchronous retrieval mode, returning an error on missing voice data.
-    rate = lib.espeak_Initialize(2, 0, str(base).encode("utf-8"), 0x8000)
-    if rate <= 0:
-        raise ValueError("Speech engine unavailable")
-    try:
-        if lib.espeak_SetVoiceByName(b"es"):
-            raise ValueError("No Spanish voice")
-
-        class Voice(ctypes.Structure):
-            _fields_ = [("name", ctypes.c_char_p), ("languages", ctypes.c_char_p),
-                        ("identifier", ctypes.c_char_p)]
-
-        lib.espeak_GetCurrentVoice.restype = ctypes.POINTER(Voice)
-        current = lib.espeak_GetCurrentVoice().contents
-        if current.name != b"Spanish (Spain)" or current.languages[1:] != b"es":
-            raise ValueError("The selected voice is not Spain Spanish")
-        if lib.espeak_SetParameter(1, 165 + speed * 20, 0) or lib.espeak_SetParameter(2, volume, 0):
-            raise ValueError("Invalid speech parameters")
-        pcm = bytearray()
-
-        @ctypes.CFUNCTYPE(ctypes.c_int, ctypes.POINTER(ctypes.c_short), ctypes.c_int, ctypes.c_void_p)
-        def collect(samples, count, events):
-            if samples and count > 0:
-                if len(pcm) + count * 2 > rate * 2 * 30:
-                    return 1
-                pcm.extend(ctypes.string_at(samples, count * 2))
-            return 0
-
-        lib.espeak_SetSynthCallback(collect)
-        data = line.encode("utf-8")
-        # Plain UTF-8 only, no SSML. Keep the callback alive until termination.
-        lib.espeak_Synth.argtypes = [ctypes.c_char_p, ctypes.c_size_t, ctypes.c_uint,
-                                     ctypes.c_int, ctypes.c_uint, ctypes.c_uint,
-                                     ctypes.c_void_p, ctypes.c_void_p]
-        if lib.espeak_Synth(data, len(data) + 1, 0, 1, 0, 1, None, None) or not any(pcm):
-            raise ValueError("Speech synthesis failed")
-        out = io.BytesIO()
-        with wave.open(out, "wb") as wav:
-            wav.setparams((1, 2, rate, 0, "NONE", "not compressed"))
-            wav.writeframes(pcm)
-        return out.getvalue()
-    finally:
-        lib.espeak_Terminate()
+def spanish_wav(model, line, volume, speed):
+    """Render plain text with the explicitly selected local Piper voice."""
+    path = Path(model)
+    if not path.is_absolute() or not path.is_file() or path.suffix != ".onnx":
+        raise ValueError("Expected an absolute Piper model path")
+    config = json.loads(Path(str(path) + ".json").read_text("utf-8"))
+    if config.get("language", {}).get("code") != "es_ES":
+        raise ValueError("Expected a Spain Spanish voice")
+    import onnxruntime as ort
+    from piper_tts import PiperConfig, PiperVoice, SynthesisConfig
+    # Leave CPU capacity for the integrated server and rendering.
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = 2
+    session = ort.InferenceSession(str(path), sess_options=options, providers=["CPUExecutionProvider"])
+    voice = PiperVoice(session=session, config=PiperConfig.from_dict(config))
+    settings = SynthesisConfig(length_scale=1.04 - speed * 0.09, volume=volume / 100,
+                               sentence_silence=0.16)
+    # Disable inline phoneme directives in untrusted text.
+    plain = line.replace("[", " ").replace("]", " ").strip()
+    if not plain:
+        raise ValueError("No text to speak")
+    out = io.BytesIO()
+    with wave.open(out, "wb") as wav:
+        voice.synthesize_wav(plain, wav, syn_config=settings)
+    return out.getvalue()
 
 
 def speak(line, volume, speed):
     volume = max(0, min(100, int(volume)))
     speed = max(-3, min(3, int(speed)))
     if not volume:
+        return False
+    model = os.environ.get("VECINO_PIPER_MODEL")
+    if model:
+        # A broken model must stay silent instead of switching voices.
+        audio = spanish_wav(model, line, volume, speed)
+        if sys.platform == "win32":
+            import winsound
+            winsound.PlaySound(audio, winsound.SND_MEMORY | winsound.SND_NODEFAULT)
+            return True
+        if shutil.which("aplay"):
+            return subprocess.run(["aplay", "-q"], input=audio, timeout=40).returncode == 0
         return False
     env = {k: v for k, v in os.environ.items() if not k.startswith("VECINO_")}
     text = line
@@ -124,8 +110,6 @@ def speak(line, volume, speed):
     elif sys.platform == "darwin":
         args = ["/usr/bin/say", "-v", "Mónica", "-r", str(165 + speed * 20)]
         text = f"[[volm {volume / 100:.2f}]]" + line.replace("[[", "")
-    elif shutil.which("espeak-ng"):
-        args = ["espeak-ng", "-v", "es", "-a", str(volume), "-s", str(165 + speed * 20), "--stdin"]
     else:
         return False
     try:
@@ -135,11 +119,6 @@ def speak(line, volume, speed):
             return True
     except (OSError, subprocess.TimeoutExpired):
         pass
-    if sys.platform == "win32" and os.environ.get("VECINO_ESPEAK_DIR"):
-        import winsound
-        audio = spanish_wav(os.environ["VECINO_ESPEAK_DIR"], line, volume, speed)
-        winsound.PlaySound(audio, winsound.SND_MEMORY | winsound.SND_NODEFAULT)
-        return True
     return False
 
 
@@ -150,9 +129,14 @@ def respond(request):
     line = "Hola, soy Antonio. ¿Me oyes bien?" if request["action"] == "probe" else request.get("line")
     if safe_line(line, 320):
         try:
-            if speak(line, request.get("volume", 70), request.get("speed", 0)):
+            if os.environ.get("VECINO_RENDER_ONLY") == "1":
+                audio = spanish_wav(os.environ.get("VECINO_PIPER_MODEL", ""), line,
+                                    request.get("volume", 70), request.get("speed", 0))
+                with wave.open(io.BytesIO(audio)) as wav:
+                    result["rendered"] = any(wav.readframes(wav.getnframes()))
+            elif speak(line, request.get("volume", 70), request.get("speed", 0)):
                 result.update(spoken=True, available=True, voice="es-ES")
-        except (OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError):
+        except (ImportError, OSError, ValueError, TypeError, RuntimeError, subprocess.SubprocessError, wave.Error):
             pass
     return result
 

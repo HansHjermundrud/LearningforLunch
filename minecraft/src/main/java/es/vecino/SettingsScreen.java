@@ -23,7 +23,10 @@ final class SettingsScreen extends Screen {
     }
 
     private static String on(boolean value) { return value ? "on" : "off"; }
-    private static String pace(int ticks) { return ticks == 0 ? "off" : ticks / 1200 + " min"; }
+    private static String pace(int ticks) {
+        if(ticks==0)return "off";
+        return ticks%1200==0?ticks/1200+" min":ticks/20+" s";
+    }
 
     private static <T> T next(T value, List<T> choices) {
         return choices.get((choices.indexOf(value) + 1) % choices.size());
@@ -72,7 +75,7 @@ final class SettingsScreen extends Screen {
                         o.reviewPace = next(o.reviewPace, List.of(0, 3600, 7200, 12000, 24000)));
                 cell(6, "History: " + on(o.history), () -> o.history = !o.history);
                 cell(7, "Tutor pace: " + pace(o.frequency), () ->
-                        o.frequency = next(o.frequency, List.of(0, 1200, 3600, 6000, 12000)));
+                        o.frequency = next(o.frequency, List.of(0, 600, 1200, 1800, 3600, 6000, 12000)));
                 button(0, 5, 96, "Gentle preset", () -> o.preset("gentle"));
                 button(102, 5, 96, "Steady preset", () -> o.preset("steady"));
                 button(204, 5, 96, "Challenge preset", () -> o.preset("challenge"));
@@ -83,7 +86,7 @@ final class SettingsScreen extends Screen {
                 cell(1, "Side: " + (o.left ? "left" : "right"), () -> o.left = !o.left);
                 cell(2, "Portrait: " + o.size + " px", () -> o.size = next(o.size, List.of(48, 72, 96, 120)));
                 cell(3, "Duration: " + o.duration / 20 + " s", () ->
-                        o.duration = next(o.duration, List.of(60, 120, 200, 300, 600)));
+                        o.duration = next(o.duration, List.of(60, 120, 200, 240, 300, 400, 600)));
                 cell(4, "Voice: " + on(o.voice), () -> o.voice = !o.voice);
                 cell(5, "Volume: " + o.volume + "%", () -> o.volume = (o.volume + 10) % 110);
                 cell(6, "Speech speed: " + o.speed, () -> o.speed = o.speed == 3 ? -3 : o.speed + 1);
@@ -131,7 +134,7 @@ final class SettingsScreen extends Screen {
                 "Free text also sends replies. Usage limits apply."
             };
             for(int i=0;i<notes.length;i++)
-                context.drawCenteredTextWithShadow(textRenderer,notes[i],width/2,y+88+10*i,0xffe6bb);
+                context.drawCenteredTextWithShadow(textRenderer,notes[i],width/2,y+89+9*i,0xffe6bb);
         }
         String header = options.saveFailed ? "Settings unavailable - check backup" :
                 title.getString();

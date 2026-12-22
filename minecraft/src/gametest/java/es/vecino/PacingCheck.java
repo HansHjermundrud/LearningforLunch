@@ -25,6 +25,17 @@ public final class PacingCheck {
         assert history.recent(1).isEmpty();
 
         var clock=new Pacing();
+        assert !Pacing.canQueue(99999,0);
+        assert !Pacing.canQueue(1499,1800);
+        assert Pacing.canQueue(1500,1800);
+        assert !Pacing.canQueue(449,600);
+        assert Pacing.canQueue(450,600);
+        var spaced=new Pacing();
+        for(int i=0;i<1199;i++)spaced.tick(false,false,false,true,true,1200,1200);
+        spaced.captionShown();
+        for(int i=0;i<1199;i++)
+            assert spaced.tick(false,false,false,true,true,1200,1200)==Pacing.Prompt.NONE;
+        assert spaced.tick(false,false,false,true,true,1200,1200)==Pacing.Prompt.REVIEW;
         int reminders=0,reviews=0;
         for(int i=0;i<72000;i++){
             boolean mining=i%400<280;

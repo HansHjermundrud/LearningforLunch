@@ -65,7 +65,7 @@ public final class VecinoClient implements ClientModInitializer {
     static void toggle(){
         opts.quiet=!opts.quiet;
         opts.save();
-        remaining=0;
+        Antonio.dismiss();
         MinecraftClient.getInstance().player.sendMessage(Text.literal(opts.quiet ?
                 "Quiet · reminders paused" : "Antonio · reminders on"),true);
     }
@@ -105,8 +105,8 @@ public final class VecinoClient implements ClientModInitializer {
             }
         }
         while(quiet.wasPressed()) toggle();
-        while(answer.wasPressed()) if(c.currentScreen==null) Antonio.focus();
-        while(later.wasPressed()) remaining=0;
+        while(answer.wasPressed()) if(c.currentScreen==null) Antonio.respond();
+        while(later.wasPressed()) Antonio.dismissMessage();
         while(settings.wasPressed()) c.setScreen(new SettingsScreen(c.currentScreen,opts));
         while(phrases.wasPressed()){
             if(c.currentScreen!=null) continue;
@@ -114,10 +114,11 @@ public final class VecinoClient implements ClientModInitializer {
         }
         // Count visible gameplay ticks only. A menu or hidden HUD pauses the caption.
         boolean interrupt=c.currentScreen!=null || c.options.hudHidden;
-        if(opts.quiet || Antonio.danger(c)) remaining=0;
+        if(opts.quiet || Antonio.danger(c)) Antonio.dismiss();
         else if(!interrupt && remaining>0) remaining--;
-        boolean busy=interrupt || c.player.isUsingItem()
-                || c.options.attackKey.isPressed() || c.options.useKey.isPressed();
+        if(!opts.voice || opts.volume==0)Lessons.stopSpeech();
+        // Continuous mining is safe. Combat and dangerous falls are handled by danger().
+        boolean busy=interrupt || c.player.isUsingItem();
         if(Antonio.tick(c,busy)) return;
         var w=busy?null:lookup(c.player.getMainHandStack());
         var prompt=pacing.tick(opts.quiet,busy || lesson.busy,lesson.pending(),
@@ -136,12 +137,19 @@ public final class VecinoClient implements ClientModInitializer {
         }
     }
     static void show(String expression,String line){
-        Antonio.translation=""; pose=expression; caption=line; remaining=opts.duration;
-        TutorHud.begin();
+        show(expression,line,"");
+    }
+    static void show(String expression,String line,String footer){
+        pose=expression;
+        caption=footer.isEmpty()?line:footer+"\n"+line;
+        remaining=opts.duration;
+        pacing.captionShown();
+        TutorHud.begin(line,footer);
     }
     private static void hud(DrawContext d){
         var client=MinecraftClient.getInstance();
-        if(opts==null || remaining<=0 || opts.quiet || client.options.hudHidden || client.currentScreen!=null) return;
-        TutorHud.draw(d);
+        if(opts==null || opts.quiet || client.options.hudHidden || client.currentScreen!=null) return;
+        if(remaining>0)TutorHud.draw(d);
+        else TutorHud.drawStatus(d,Antonio.statusLine());
     }
 }

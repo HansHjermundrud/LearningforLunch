@@ -10,9 +10,20 @@
 
 ## Play
 
-Antonio reads questions, hints, feedback, chat replies and first-craft vocabulary through local speech. Use **Speech & Codex → Test voice** and check Voice, Volume and Quiet. Playback uses the system sound output independently of Minecraft's master volume. H dismisses the caption, but audio already playing can finish.
+Antonio reads questions, hints, feedback, chat replies and first-craft vocabulary through local speech. Use **Speech & Codex → Test voice** and check Voice, Volume and Quiet. Playback uses the system sound output independently of Minecraft's master volume. H dismisses the caption and stops the current speech. Quiet mode, danger and leaving a world also cancel speech.
 
-On Windows the worker tries Spanish (Spain) voices through SAPI and OneCore. The owner's development launcher also sets VECINO_ESPEAK_DIR to a local installation of espeakng-loader 0.2.4. For another machine, install a Spanish (Spain) voice or configure that environment variable to point to the trusted espeakng_loader folder containing espeak-ng.dll and espeak-ng-data before starting the launcher. The ZIP contains no voice binaries. The fallback voice is synthetic and pronounces English with Spanish phonetics.
+The development launcher uses the local [Piper davefx neural voice](https://huggingface.co/rhasspy/piper-voices/tree/main/es/es_ES/davefx/medium) for Spain Spanish. It works offline. English words can sound less natural. The preview WAV is optional. The ZIP excludes the model and its dependencies.
+
+For another Windows machine, use Python 3.12 and run these commands once in PowerShell to install the isolated speech environment.
+
+```powershell
+$voice = "$env:LOCALAPPDATA\LearningForLunch\piper"
+python -m venv $voice
+& "$voice\Scripts\python.exe" -m pip install --only-binary=:all: piper-tts==1.9.2
+& "$voice\Scripts\python.exe" -m piper_tts.download_voices --download-dir $voice es_ES-davefx-medium
+```
+
+Set VECINO_VOICE_PYTHON to the full path of that environment's Scripts\python.exe and VECINO_PIPER_MODEL to the full path of its es_ES-davefx-medium.onnx file in the launcher's environment. Keep the matching .onnx.json beside it. Restart the launcher. A configured model that fails to load leaves captions active and audio silent. Without a configured model, the Windows worker checks SAPI and OneCore for installed Spanish (Spain) voices.
 
 Chop a tree after joining. When Antonio asks, press **R**, type a reply and press Enter. Try a word or a complete sentence. Ask why, request a translation, or use Hint. Escape dismisses the answer screen without grading. R resumes it. With no pending task, R opens **Ask Antonio · Ungraded**. Chat can help with a translation like “madera = wood” without awarding credit.
 
@@ -20,7 +31,11 @@ Chop a tree after joining. When Antonio asks, press **R**, type a reply and pres
 
 **H** dismisses the current HUD message. It keeps an unanswered exercise available through R. If H was already taken, bind Dismiss Antonio in Controls. Use **Hide Antonio** on the response screen to hide his portrait there and on the HUD. Messages still appear. **Show Antonio** restores the portrait.
 
-Running and jumping keep the caption visible. Choose a duration up to 30 seconds. Menus and hiding the HUD pause that timer. A new automatic message waits until the previous one finishes. Antonio reacts to a first craft once per player and world using vanilla statistics. Close the crafting screen and allow any previous message to finish. The default pace allows a new activity about every five minutes. A successful live answer can start a related question after the feedback finishes and at least seven seconds have elapsed. After help or correction, expect about 30 seconds before another attempt. Generation takes additional time. Antonio waits during danger.
+**Learning → Tutor pace** sets the minimum interval between ordinary new activity prompts. Choose off, 30 seconds, 1 minute, 90 seconds, 3, 5 or 10 minutes. The new default is 90 seconds. A relevant action is still required. A recent action in the last few seconds of the cooldown can trigger a prompt once it ends. Reviews, replies and first crafts have separate timing. First crafts are grouped when several are waiting, with up to three translations per message. An open question takes priority.
+
+**Antonio → Duration** sets the reading timer, from 3 to 30 seconds. New profiles start at 12 seconds. The line at the bottom shrinks as time passes. Running, jumping and mining keep the message visible. Menus and hiding the HUD pause the timer. When a question fades, a quiet Resume reminder lasts up to 30 more seconds. R still works afterwards. If you move on to a different activity, Antonio can give a brief local example without replacing your open exercise.
+
+When feedback shows **[R] Next**, press R to get the follow-up early or keep playing. Normally generation starts after the feedback finishes and at least seven seconds have elapsed. After a correction or hint, allow about 30 seconds for the help window. Actual response time varies. Antonio waits during danger.
 
 The default local limit is 1,000 calls per visit. Existing settings persist. Change **Call limit** in Speech & Codex, where you can check connection status, usage and latency. Live questions and free-text sending are opt-in. Leave two calls for a new question and its assessment. Subscription limits still apply and may be reached much sooner. Offline questions are labeled. An unavailable semantic assessment may need a retry. Offline practice accepts a limited set of forms.
 

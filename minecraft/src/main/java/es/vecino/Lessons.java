@@ -15,6 +15,30 @@ final class Lessons {
             Thread.ofPlatform().daemon().name("Vecino lessons").factory());
     private static final ExecutorService audio = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().daemon().name("Antonio voice").factory());
+    // Only the audio thread touches the speech process. Replacing its ticket also
+    // invalidates older utterances waiting in the executor's queue.
+    private static volatile Object currentSpeech;
+
+    static void stopSpeech() {
+        currentSpeech = null;
+    }
+
+    private static JsonObject cancelledSpeech() {
+        JsonObject result = new JsonObject();
+        result.addProperty("cancelled", true);
+        result.addProperty("spoken", false);
+        return result;
+    }
+
+    private static boolean awaitSpeech(Process child, Object ticket) throws InterruptedException, IOException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45);
+        while (currentSpeech == ticket) {
+            if (child.waitFor(35, TimeUnit.MILLISECONDS)) return currentSpeech == ticket;
+            if (System.nanoTime() >= deadline) throw new IOException("Speech timeout");
+        }
+        return false;
+    }
+
     private static Path runtime;
     final UUID profile, session = UUID.randomUUID();
     record Progress(int attempts,int independent,int assisted,int practiced,int visit,
@@ -168,15 +192,20 @@ final class Lessons {
     static CompletableFuture<JsonObject> invoke(String module, Object request) {
         String input=JSON.toJson(request);
         boolean speech=module.equals("voice") && request instanceof Map<?,?> params && "speak".equals(params.get("action"));
+        Object ticket = speech ? new Object() : null;
+        if (speech) currentSpeech = ticket;
         return CompletableFuture.supplyAsync(()->{
             try {
+                if (speech && ticket != currentSpeech) return cancelledSpeech();
                 var dir=unpack();
                 String python=System.getenv().getOrDefault("VECINO_PYTHON",
                         File.separatorChar=='\\' ? "python.exe":"python3");
+                if(speech)python=System.getenv().getOrDefault("VECINO_VOICE_PYTHON",python);
                 var builder=new ProcessBuilder(python,"-I","-X","utf8",
                         dir.resolve("worker/"+module+".py").toString(),
                         home.resolve("profiles").toString(), dir.resolve("words.json").toString());
                 builder.directory(dir.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
+                if (speech && ticket != currentSpeech) return cancelledSpeech();
                 var child=builder.start();
                 try {
                     try(var out=child.getOutputStream()){ out.write(input.getBytes(UTF_8)); }
@@ -184,15 +213,29 @@ final class Lessons {
                         try(var in=child.getInputStream()){return in.readNBytes(65537);}
                         catch(IOException e){throw new UncheckedIOException(e);}
                     });
-                    if(!child.waitFor(module.equals("voice") ? 45 : 85,TimeUnit.SECONDS) || child.exitValue()!=0) throw new IOException();
-                    return JsonParser.parseString(new String(bytes.get(2,TimeUnit.SECONDS),UTF_8)).getAsJsonObject();
+                    if (speech) {
+                        if (!awaitSpeech(child, ticket)) return cancelledSpeech();
+                    } else if (!child.waitFor(module.equals("voice") ? 45 : 85,TimeUnit.SECONDS)) {
+                        throw new IOException();
+                    }
+                    if (child.exitValue()!=0) throw new IOException();
+                    var reply = JsonParser.parseString(new String(bytes.get(2,TimeUnit.SECONDS),UTF_8)).getAsJsonObject();
+                    return speech && ticket != currentSpeech ? cancelledSpeech() : reply;
                 } finally {
                     if(child.isAlive()) {
-                        child.descendants().forEach(ProcessHandle::destroyForcibly);
-                        child.destroyForcibly();
+                        // Snapshot first so terminating the Windows voice process
+                        // cannot hide any of its own children during enumeration.
+                        try {
+                            child.descendants().toList().reversed().forEach(ProcessHandle::destroyForcibly);
+                        } finally {
+                            child.destroyForcibly();
+                        }
                     }
                 }
-            } catch(Exception error) { throw new CompletionException(error); }
+            } catch(Exception error) {
+                if (speech && ticket != currentSpeech) return cancelledSpeech();
+                throw new CompletionException(error);
+            }
         },speech ? audio : queue);
     }
     CompletableFuture<Reply> request(String action, String word, String answer, int threshold) {

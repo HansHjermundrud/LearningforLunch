@@ -14,7 +14,7 @@ final class Options {
     boolean quiet, left, voice, hidePortrait;
     boolean dismissKeyChecked;
     boolean hints = true, history = true, jokes = true;
-    int size = 72, duration = 120, frequency = 6000, reviewPace = 12000;
+    int size = 72, duration = 240, frequency = 1800, reviewPace = 12000;
     int threshold = 2, volume = 70, speed;
     String language = "auto", personality = "friendly", difficulty = "steady";
     Set<String> pins = new HashSet<>();
@@ -47,7 +47,7 @@ final class Options {
             saved.threshold = Math.clamp(saved.threshold, 1, 10);
             saved.speed = Math.clamp(saved.speed, -3, 3);
             saved.volume = Math.clamp(saved.volume, 0, 100);
-            saved.frequency = saved.frequency <= 0 ? 0 : Math.max(saved.frequency, 1200);
+            saved.frequency = saved.frequency <= 0 ? 0 : Math.max(saved.frequency, 600);
             saved.reviewPace = saved.reviewPace <= 0 ? 0 : Math.max(saved.reviewPace, 1200);
             saved.path = path;
             return saved;
@@ -83,7 +83,7 @@ final class Options {
         difficulty = name;
         hints = !name.equals("challenge");
         threshold = switch (name) { case "gentle" -> 3; case "challenge" -> 1; default -> 2; };
-        frequency = switch (name) { case "gentle" -> 12000; case "challenge" -> 3600; default -> 6000; };
+        frequency = switch (name) { case "gentle" -> 3600; case "challenge" -> 1200; default -> 1800; };
         reviewPace = frequency * 2;
         language = name.equals("gentle") ? "both" : "auto";
     }

@@ -41,30 +41,52 @@ class VoiceControls(unittest.TestCase):
 
 
 class SpanishSpeech(unittest.TestCase):
+    @patch.dict(os.environ, VECINO_RENDER_ONLY="1", VECINO_PIPER_MODEL="test.onnx")
+    @patch.object(voice, "speak")
+    def test_client_checks_never_play_sound(self, speak):
+        import wave
+        for audible in (False, True):
+            data = io.BytesIO()
+            with wave.open(data, "wb") as wav:
+                wav.setparams((1, 2, 22050, 0, "NONE", ""))
+                wav.writeframes(bytes([0, int(audible)]) * 100)
+            with patch.object(voice, "spanish_wav", return_value=data.getvalue()):
+                result = voice.respond(REQUEST)
+                self.assertEqual(result["rendered"], audible)
+                self.assertFalse(result["spoken"])
+        speak.assert_not_called()
+
     def test_no_implicit_native_library(self):
         with self.assertRaises(ValueError):
             voice.spanish_wav("relative", "Hola", 70, 0)
 
     @unittest.skipUnless(os.name == "nt", "Windows sound fallback")
-    @patch.dict(os.environ, VECINO_ESPEAK_DIR="configured")
+    @patch.dict(os.environ, VECINO_PIPER_MODEL="configured")
     @patch("winsound.PlaySound")
     @patch.object(voice, "spanish_wav", return_value=b"mock WAV")
     @patch.object(voice.subprocess, "run")
-    def test_windows_fallback(self, run, generate, playback):
+    def test_neural_voice_has_priority(self, run, generate, playback):
         run.return_value.returncode = 2
         result = voice.respond(dict(action="speak", line="Hola", speed=-2))
         self.assertTrue(result["spoken"])
         generate.assert_called_once_with("configured", "Hola", 70, -2)
+        run.assert_not_called()
         playback.assert_called_once()
         self.assertEqual(playback.call_args.args[0], b"mock WAV")
 
-    @unittest.skipUnless(os.name == "nt" and os.environ.get("VECINO_ESPEAK_DIR"),
-                         "Optional Spain voice DLL not configured")
+    @patch.dict(os.environ, VECINO_PIPER_MODEL="missing.onnx")
+    @patch.object(voice.subprocess, "run")
+    def test_broken_model_does_not_change_voice(self, run):
+        self.assertFalse(voice.respond(REQUEST)["spoken"])
+        run.assert_not_called()
+
+    @unittest.skipUnless(os.name == "nt" and os.environ.get("VECINO_PIPER_MODEL"),
+                         "Optional Piper model not configured")
     def test_render_pcm_without_playback(self):
         import wave
         rendered = []
         for speed in (0, -2):
-            data = voice.spanish_wav(os.environ["VECINO_ESPEAK_DIR"], "He cortado madera.", 70, speed)
+            data = voice.spanish_wav(os.environ["VECINO_PIPER_MODEL"], "He cortado madera.", 70, speed)
             with wave.open(io.BytesIO(data)) as wav:
                 self.assertEqual(wav.getnchannels(), 1)
                 self.assertEqual(wav.getsampwidth(), 2)

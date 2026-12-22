@@ -197,9 +197,16 @@ final class SurvivalCheck {
                         "Missing live progress and transfer notice");
                 capture(c, name, "live-feedback");
                 System.out.printf("Live independent pass: response=%s feedback=%s%n", RESPONSE, reply.message());
+                check(Antonio.canAdvance(),"Independent answer missing early continuation");
+                if(voiceCheck){
+                    check(remaining>200,"Feedback expired before early continuation");
+                    key(GLFW.GLFW_KEY_R);
+                }
                 advance();
             }
             case 20 -> {
+                if(voiceCheck)check(c.currentScreen==null && (lesson.busy || lesson.pending()),
+                        "R should request the next question without opening chat");
                 check(ticks < 2500, "No automatic follow-up (" + lesson.status + ")");
                 if (lesson.busy || !lesson.pending()) return;
                 var reply = lesson.state;
@@ -211,7 +218,13 @@ final class SurvivalCheck {
                 if(voiceCheck && !voiceReady())return;
                 if (++visibleTicks < 10) return;
                 capture(c, name, "live-follow-up");
-                System.out.println("Live automatic wood request on HUD: " + reply.question());
+                System.out.println("Live "+(voiceCheck?"accelerated":"automatic")+" wood request on HUD: " + reply.question());
+                if(voiceCheck){
+                    Antonio.audio("La madera sirve para fabricar una mesa de trabajo.",-2);
+                    step=31;
+                    ticks=0;
+                    return;
+                }
                 step = 16;
                 c.world.disconnect();
                 c.disconnect();
@@ -264,13 +277,17 @@ final class SurvivalCheck {
                 if (ticks < 60) return;
                 check(pending.equals(lesson.state.pending()) && rev == lesson.state.rev(), "Ignoring changed grade");
                 check(later.matchesKey(GLFW.GLFW_KEY_H,0),"Missing default dismiss key");
-                check(remaining==opts.duration-visibleTicks+1-ticks,"Question timer drifted");
+                check(remaining==Math.max(0,opts.duration-visibleTicks+1-ticks),"Question timer drifted");
+                if(ticks<opts.duration+10)return;
+                check(Antonio.statusLine().contains("Resume"),"No unobtrusive resume prompt");
+                capture(c,name,"resume");
                 key(GLFW.GLFW_KEY_H);
                 step=28;
                 ticks=0;
             }
             case 28 -> {
                 check(remaining==0 && lesson.pending() && lesson.state.rev()==rev,"H changed question");
+                check(Antonio.statusLine().isEmpty(),"H left a prompt visible");
                 key(GLFW.GLFW_KEY_R);
                 step=9;
                 ticks=0;
@@ -321,8 +338,16 @@ final class SurvivalCheck {
                 if (ticks < 60 || lesson.busy || c.currentScreen != null) return;
                 check(profile.equals(opts.profile) && pending.equals(lesson.state.pending()), "Lost pending task");
                 check(inventory.equals(items(c)), "Inventory changed on reload");
+                check(remaining>0,"Restored question did not appear");
+                key(GLFW.GLFW_KEY_H);
+                step=30;
+                ticks=0;
+            }
+            case 30 -> {
+                check(remaining==0 && Antonio.statusLine().isBlank() && lesson.pending(),"H did not dismiss the full panel");
                 key(GLFW.GLFW_KEY_R);
-                advance();
+                step=14;
+                ticks=0;
             }
             case 14 -> {
                 check(c.currentScreen != null, "No answer screen on resume");
@@ -337,6 +362,7 @@ final class SurvivalCheck {
                         .map(ButtonWidget.class::cast).filter(b -> b.getMessage().getString().equals("Answer"))
                         .findFirst().orElseThrow();
                 submit.onPress();
+                visibleTicks=0;
                 advance();
             }
             case 15 -> {
@@ -416,12 +442,28 @@ final class SurvivalCheck {
                 c.setScreen(new TitleScreen());
                 step = 16;
             }
+            case 31 -> {
+                if(ticks<12)return;
+                check(Antonio.voiceStatus.startsWith("Testing"),"Expected active narration");
+                key(GLFW.GLFW_KEY_H);
+                advance();
+            }
+            case 32 -> {
+                check(ticks<80,"H did not cancel narration");
+                if(!Antonio.voiceStatus.equals("Speech stopped"))return;
+                check(remaining==0 && lesson.pending() && lesson.calls==3,"Speech stop changed lesson");
+                System.out.println("Dismissal stopped speech and preserved the live question");
+                step=16;
+                c.world.disconnect();
+                c.disconnect();
+                c.setScreen(new TitleScreen());
+            }
         }
     }
     private boolean voiceReady(){
         if(Antonio.voiceStatus.startsWith("Testing"))return false;
-        check(Antonio.voiceStatus.equals("Spain Spanish ready"),"Speech failed: "+Antonio.voiceStatus);
-        if(visibleTicks==0)System.out.println("Speech playback completed in phase "+step);
+        check(Antonio.voiceStatus.equals("Speech rendered silently"),"Speech failed: "+Antonio.voiceStatus);
+        if(visibleTicks==0)System.out.println("Non-silent voice rendered without playback in phase "+step);
         return true;
     }
 }

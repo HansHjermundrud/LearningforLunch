@@ -6,7 +6,7 @@ The game uses Python 3.12 and one private profile per learner. The worker reads 
 
 ## Optional speech
 
-Use Speech & Codex in pause settings. Test voice / Retry checks local synthesis. Check quiet mode, volume and the installed Spanish (Spain) speech pack. Windows supports SAPI and OneCore. An optional Windows fallback accepts an absolute VECINO_ESPEAK_DIR pointing at a trusted espeakng_loader installation containing espeak-ng.dll and espeak-ng-data. Version 0.2.4 was used in development. The worker checks that the selected voice is Spanish from Spain. macOS uses Mónica and Linux uses espeak-ng with es. No microphone is needed.
+Use Speech & Codex in pause settings. Test voice / Retry checks local synthesis. Check quiet mode and volume. The [playtest guide](../docs/spain/ANTONIO-PLAYTEST.md) describes the dedicated Python environment and local Spain Spanish Piper model. Windows uses winsound for Piper playback and Linux requires aplay. Without a model, Windows checks SAPI and OneCore and macOS uses Mónica. No microphone is needed. Automated client tests set VECINO_RENDER_ONLY=1 to check PCM output without playing sound.
 
 ## Optional Codex
 

@@ -2,7 +2,19 @@
 
 Windows, Minecraft Java 1.21.1, Fabric Loader 0.16.14, Fabric API 0.116.6, Java 21, Python 3.12 and Codex CLI 0.179.0. Testing used disposable worlds and learner roots. No human gameplay session was observed. The operator ran the initial signed-in desktop checks. Later live client runs were automated under approved Windows permissions.
 
-## Playtest follow-up
+## December 22 pacing and neural voice
+
+An automated client walked to a naturally generated tree on seed 1 and completed seven authenticated Codex calls. It recalled madera, confused stone with wood, asked a clarification on the retry and completed a polite request. The clarification preserved the pending question and the final answer received assisted credit. The next two questions appeared about 21 and 40 seconds after the preceding questions in this run, including grading, display and generation time. The screenshots without a staged prefix show this session.
+
+The HUD keeps the crosshair clear and shows a reading timer. An automated sprint jump preserved the exact caption duration. A zombie attack closed the chat without grading. Two first crafts used one bilingual caption and repeating them produced none. The test used vanilla craft callbacks. J paused the timer, the exercise faded into a quiet Resume prompt and H removed it without changing the pending exercise. Reopening restored inventory, progress and the question. Both server tests passed.
+
+The updated worker suite passed 57 tests. The build, package allowlist and isolated JAR lesson checks passed. Pacing assertions include boundaries for retaining recent actions and avoiding back-to-back reminders. The simulated mining hour produced 17 background reminders, including six reviews, with the test's five-minute example and ten-minute review intervals. This simulation excludes event-triggered teaching.
+
+The latest staged client used authenticated Codex to generate a wood question, grade “madera” and ask for a request after R advanced early. The three messages produced non-silent Piper audio in memory. H cancelled a separate synthesis while preserving the question. The automated client now forces render-only mode. The earlier eSpeak playback check below describes the previous build. No speaker playback or human listening test was performed for Piper.
+
+Screenshots with staged- names are automated checks across this iteration. The staged-live series shows the Piper run. Earlier layouts in the other captures may differ in portrait size and spacing. A tutorial toast covered part of the portrait in an intermediate build, prompting extra space for two vanilla notifications. Additional stacked notifications may still overlap the interface at high GUI scales.
+
+## December 21 playtest follow-up
 
 The portrait run tested R at two GUI scales, hidden and restored portraits across a world reload, an actual offline hint, a paused caption timer in J and early dismissal with H. The follow-up automated client used a saved unbound key and verified H was available. With `-PloopCheck -PwordCheck -PvoiceCheck`, signed-in Codex generated a question, assessed “madera” and asked for a request. Windows reported local playback completed for all three turns. Six speech tests passed including non-silent Spanish PCM output. The local eSpeak NG fallback is independent of Minecraft narration. Audio quality was not assessed by a human. Build and JAR verification passed.
 
@@ -61,6 +73,7 @@ Use disposable roots and private artwork as described in the Minecraft README. R
 | -PliveCheck | Staged log and live HUD |
 | -PloopCheck | Staged log, live answer and transfer |
 | -PloopCheck -PwordCheck | Same live sequence with the single word madera |
+| -PloopCheck -PwordCheck -PvoiceCheck | Use the configured Piper environment to render silently, advance with R and interrupt speech with H |
 | -PrestartFrom=UUID | Reopen a disposable loop check and request a hint. UUID is the suffix of the build/check- directory. |
 | -PrestartFrom=UUID -PafterHint | Use the preceding hint run's UUID and check assisted grading. |
 | -PnaturalCheck | Walk to a generated tree, check seven live interactions. Terrain or model variation can change the outcome. |

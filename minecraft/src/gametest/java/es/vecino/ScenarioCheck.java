@@ -10,6 +10,7 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.TitleScreen;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.stat.Stats;
 import net.minecraft.util.Hand;
 import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
@@ -179,19 +180,26 @@ final class ScenarioCheck {
                 if(Antonio.danger(c))return;
                 action = server.submit(() -> {
                     var player = server.getPlayerManager().getPlayer(id);
-                    var stat = net.minecraft.stat.Stats.CRAFTED.getOrCreateStat(Items.STICK);
-                    int before = player.getStatHandler().getStat(stat);
+                    var stats = player.getStatHandler();
+                    var sticks = Stats.CRAFTED.getOrCreateStat(Items.STICK);
+                    var tables = Stats.CRAFTED.getOrCreateStat(Items.CRAFTING_TABLE);
+                    if (stats.getStat(sticks) != 0 || stats.getStat(tables) != 0) return false;
+                    // One server task keeps both vanilla crafts in the same sampling interval.
                     new ItemStack(Items.STICK,4).onCraftByPlayer(server.getWorld(dimension),player,4);
-                    return before == 0 && player.getStatHandler().getStat(stat) == 4;
+                    new ItemStack(Items.CRAFTING_TABLE).onCraftByPlayer(server.getWorld(dimension),player,1);
+                    return stats.getStat(sticks) == 4 && stats.getStat(tables) == 1;
                 });
                 advance();
             }
             case 10 -> {
                 if (!action.isDone()) return;
                 require(action.join(),"First craft did not change vanilla crafted count");
-                if(remaining==0 || !caption.contains("palo"))return;
+                if(remaining==0)return;
+                require(caption.contains("palo") && caption.contains("mesa de trabajo"),
+                        "First crafts must share one Spanish caption");
                 if(ticks<30)return;
-                require(caption.contains("stick") && Antonio.phrase().contains("palo")
+                require(caption.contains("stick") && caption.contains("crafting table")
+                        && (Antonio.phrase().contains("palo") || Antonio.phrase().contains("mesa de trabajo"))
                         && !c.options.hudHidden && c.currentScreen==null, "First craft missing bilingual HUD");
                 net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory,
                         "first-craft.png",c.getFramebuffer(),ignored -> {});
@@ -199,7 +207,10 @@ final class ScenarioCheck {
                 action = server.submit(() -> {
                     var player = server.getPlayerManager().getPlayer(id);
                     new ItemStack(Items.STICK,4).onCraftByPlayer(server.getWorld(dimension),player,4);
-                    return player.getStatHandler().getStat(net.minecraft.stat.Stats.CRAFTED.getOrCreateStat(Items.STICK)) == 8;
+                    new ItemStack(Items.CRAFTING_TABLE).onCraftByPlayer(server.getWorld(dimension),player,1);
+                    var stats = player.getStatHandler();
+                    return stats.getStat(Stats.CRAFTED.getOrCreateStat(Items.STICK)) == 8
+                            && stats.getStat(Stats.CRAFTED.getOrCreateStat(Items.CRAFTING_TABLE)) == 2;
                 });
                 advance();
             }
@@ -208,7 +219,7 @@ final class ScenarioCheck {
                 if(!action.isDone() || ticks<40)return;
                 require(action.join(),"Repeat did not change vanilla crafted count");
                 require(lesson.calls==0 && lesson.state.rev()==revision,"Craft used budget or awarded progress");
-                System.out.println("J toggle, first craft and repeat suppression passed");
+                System.out.println("J toggle, grouped first crafts and repeat suppression passed");
                 advance();
                 c.world.disconnect();
                 c.disconnect();

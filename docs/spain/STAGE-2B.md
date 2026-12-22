@@ -1,5 +1,13 @@
 # Stage 2B development log
 
+## December 22 pacing and voice
+
+The final automated natural survival run in dec22natural.log passed all seven signed-in turns including a correction, clarification and assisted success. The updated screenshots and transcripts stay in the private ZIP.
+
+The default new-topic interval is 90 seconds. Existing settings are preserved on load. The HUD timer, quiet Resume prompt and early R continuation are presentation changes. Saved grading evidence remains in LFL. The private launcher selects a dedicated local Piper environment with the davefx Spain model. Setup is in ANTONIO-PLAYTEST.md. The former eSpeak playback fallback has been removed.
+
+Local logs under .devtools include dec22craft.log (grouped crafts, combat and movement), dec22offline.log (timer, resume, persistence and server tests), dec22neural.log (57 worker tests) and dec22piper2.log (build, package verification, live assessment, silent synthesis and cancellation). A first attempt to configure the test environment through Loom failed. The environment is now set on the Gradle client test task. Check the private preview manually for voice preference. No new gameplay systems added.
+
 ## December 21 playtest follow-up
 
 Answer and chat panels include an animated portrait. Hide Antonio persists across restarts and H dismisses an individual caption. The owner's launcher configures a user-local eSpeak NG fallback for speech, including live teaching. See .devtools/portrait.log and .devtools/portraitFinal.log for automated layout, duration, saved preferences, real Codex playback and package checks. The running game needs a restart. Human listening remains outstanding.

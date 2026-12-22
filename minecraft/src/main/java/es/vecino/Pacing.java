@@ -7,6 +7,14 @@ final class Pacing {
     private static final int LIMIT=20*60*60*24;
     private static int plus(int n){return Math.min(LIMIT,n+1);}
 
+    // Preserve an action just before the cooldown ends. Never start the next topic early.
+    static boolean canQueue(int elapsed,int interval){
+        return interval>0 && elapsed>=interval-Math.min(300,interval/4);
+    }
+    void captionShown(){
+        safe=sinceAny=0;
+    }
+
     Prompt tick(boolean quiet,boolean busy,boolean pending,boolean due,boolean familiar,
                 int reviewInterval,int exampleInterval){
         if(quiet){
