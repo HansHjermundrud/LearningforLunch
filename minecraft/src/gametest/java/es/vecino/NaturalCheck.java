@@ -60,9 +60,18 @@ final class NaturalCheck {
         var delta = center.subtract(eye);
         p.setYaw((float)Math.toDegrees(Math.atan2(-delta.x, delta.z)));
         p.setPitch((float)Math.toDegrees(Math.atan2(-delta.y, delta.horizontalLength())));
-        boolean reachable = delta.length() <= p.getBlockInteractionRange()
-                && c.world.raycast(new RaycastContext(eye, center, RaycastContext.ShapeType.COLLIDER,
-                        RaycastContext.FluidHandling.NONE, p)).getBlockPos().equals(tree);
+        var hit = c.world.raycast(new RaycastContext(eye, center, RaycastContext.ShapeType.COLLIDER,
+                RaycastContext.FluidHandling.NONE, p));
+        // A canopy spawn can put a leaf directly underfoot above the closest log.
+        if (eye.distanceTo(hit.getPos()) <= p.getBlockInteractionRange()
+                && c.world.getBlockState(hit.getBlockPos()).isIn(BlockTags.LEAVES)) {
+            c.options.forwardKey.setPressed(false);
+            c.options.jumpKey.setPressed(false);
+            if (c.interactionManager.updateBlockBreakingProgress(hit.getBlockPos(), hit.getSide()))
+                p.swingHand(net.minecraft.util.Hand.MAIN_HAND);
+            return;
+        }
+        boolean reachable = delta.length() <= p.getBlockInteractionRange() && hit.getBlockPos().equals(tree);
         c.options.forwardKey.setPressed(!reachable);
         c.options.jumpKey.setPressed(!reachable && p.horizontalCollision);
         if (!reachable) return;
