@@ -108,6 +108,11 @@ loom.runs {
         if (project.hasProperty('restartFrom')) vmArg '-Dvecino.restartCheck=true'
         if (project.hasProperty('afterHint')) vmArg '-Dvecino.afterHint=true'
         if (project.hasProperty('scenarioCheck')) vmArg '-Dvecino.scenarioCheck=true'
+        if (project.hasProperty('playerCheck')) vmArg '-Dvecino.playerCheck=true'
+        if (project.hasProperty('activityCheck')) vmArg '-Dvecino.activityCheck=true'
+        if (project.hasProperty('celebrationCheck')) vmArg '-Dvecino.celebrationCheck=true'
+        if (project.hasProperty('replyCheck')) vmArg '-Dvecino.replyCheck=true'
+        if (project.hasProperty('reactionCheck')) vmArg '-Dvecino.reactionCheck=true'
         if (project.hasProperty('naturalCheck')) {
             vmArg '-Dvecino.naturalCheck=true'
             vmArg "-Dvecino.naturalSeed=${project.findProperty('naturalSeed') ?: '1'}"

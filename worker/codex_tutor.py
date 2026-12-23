@@ -104,25 +104,47 @@ def request(fields, instruction, context, deadline):
         return None
 
 
-PERSONA = ("You are Antonio, 23, an outgoing Erasmus student from Cádiz who met your friend in Tromsø. "
-           "Speak naturally in English and European Spanish, with light teasing and no canned praise. ")
+PERSONA = ("You are Antonio, 23, from Cádiz. You met your friend on Erasmus in Tromsø. "
+           "Talk like an old friend in natural English and Spain Spanish. Be warm, animated and competitive. "
+           "When jokes are enabled, exaggerate a confirmed game event or poke fun at yourself. "
+           "Keep calm mode straightforward. Never mock a learner, a mistake, their accent or a skipped turn. "
+           "Use simple Spanish for beginners and occasional Cádiz expressions for confident learners. "
+           "Avoid canned praise, invented memories and repeated greetings. ")
 
 
 def coaching(state):
     """Choose the amount of scaffolding independently of the target skill."""
     support = (state or {}).get("support")
+    policy = ("Choose scaffolding afresh this turn using the LFL evidence, word history, assistance, "
+              "review status, quality and recurring errors. Only independent recall demonstrates skill. "
+              "Within the supplied difficulty and task, choose how much context, vocabulary and clue "
+              "specificity this learner needs. Prefer a concrete contrast after a repeated confusion, "
+              "a new cue after help and less support after independent transfer across visits. "
+              "Keep the exact objective and never change the grading criteria. ")
+    if (state or {}).get("bilingual"):
+        policy += ("Use only English for prompts and hints. For feedback use one short Spanish phrase, "
+                   "then ' · ' then its English translation. No untranslated Spanish. ")
     if support == "guided":
-        return ("Use plain English framing and one small step. Address the last misconception with a "
+        return policy + ("Use plain English framing and one small step. Address the last misconception with a "
                 "different concrete example. Offer one indirect clue at a time. Avoid teasing. ")
     if support == "stretch":
-        return ("Use a fresh game situation to test transfer of this same skill. Use familiar Spanish "
-                "where appropriate. Do not add extra grading requirements. ")
-    return "Build on the most recent independent success. Keep to one task. "
+        return policy + ("Use a fresh game situation to test transfer of this same skill. "
+                         "Do not add extra grading requirements. ")
+    return policy + "Build on the most recent independent success. Keep to one task. "
+
+
+def bilingual_line(text):
+    """Require two distinct, nonempty parts before showing a beginner a model reply."""
+    if not safe(text, 160):
+        return False
+    spanish, _, english = text.partition(" · ")
+    return bool(spanish.strip() and english.strip() and spanish.casefold() != english.casefold()
+                and re.search("[A-Za-z]", english))
 
 
 def generate(key, objective, fact, mode, difficulty, outcomes, forbidden, deadline, *, transport=None, state=None):
     if (not re.fullmatch(r"[a-z][a-z0-9_]{0,31}", key) or not safe(objective, 60)
-            or fact not in ("log", "torch", "chest", "bread", "stone", "craft", "practice")
+            or fact not in ("log", "torch", "chest", "bread", "stone", "craft", "practice", "activity")
             or mode not in ("name", "request", "explain")
             or difficulty not in ("gentle", "normal", "steady", "challenge")):
         return None
@@ -137,11 +159,13 @@ def generate(key, objective, fact, mode, difficulty, outcomes, forbidden, deadli
                      "mean harvested, torch placed, chest opened, bread eaten. Never invent counts, locations "
                      "or intentions. A hypothetical is fine if clearly marked. Practice means the "
                      "next step of a lesson or a voluntary review. Craft means they just made the objective. "
+                     "Activity only identifies relevant vocabulary. Never infer what the player did. "
                      "Use a distinct situation each turn. Reuse a skill after help or a mistake with a fresh "
-                     "clue. For beginners keep framing mostly English. Build on what the learner said. Ask "
-                     "about the game action. Include the exact English objective. In name mode ask for its "
+                     "clue. For beginners keep framing entirely English. Build on what the learner said. "
+                     "Include the exact English objective. In name mode ask for its "
                      "Spanish word, in request mode ask for a short Spanish request for it, in explain mode "
-                     "ask them to explain its use in Spanish. Increase Spanish framing on challenge difficulty. "
+                     "ask them to explain its use in Spanish. Only increase Spanish framing on challenge "
+                     "difficulty when bilingual is false and support is not guided. "
                      "Give an indirect English hint separately. No answers or grades. "
                      "Use a different example after a miss. Use exactly one question mark, keep prompt under 120 chars and hint under 85.", data, deadline)
     if not answer or not safe(answer["prompt"], 120) or not safe(answer["hint"], 85):
@@ -149,6 +173,10 @@ def generate(key, objective, fact, mode, difficulty, outcomes, forbidden, deadli
     prompt = answer["prompt"]
     if objective.casefold() not in prompt.casefold() or prompt.count("?") != 1:
         return None
+    if (state or {}).get("bilingual"):
+        if (not re.search(r"\b(what|how|can|could|would|will|say|ask|explain)\b", prompt, re.I)
+                or re.search(r"[¿¡áéíóúñ]", prompt + answer["hint"], re.I)):
+            return None
 
     def tokens(text):
         normalized = unicodedata.normalize("NFKD", text.casefold())
@@ -188,6 +216,15 @@ def evaluate(objective, mode, question, answer, deadline, *, transport, state):
         dict(objective=objective, mode=mode, question=question, response=answer, state=state), deadline)
     if not result or not safe(result["feedback"], 160):
         return None
+    if state.get("bilingual") and not bilingual_line(result["feedback"]):
+        # Keep the assessment without displaying an untranslated reply. Do
+        # not give away the answer while clarifying or offering a guided retry.
+        result["feedback"] = {
+            "pass": "¡Bien! · Nice work!",
+            "partial": "Casi. · Nearly there.",
+            "fail": "Vamos paso a paso. · Let's take it step by step.",
+            "clarify": "¿Puedes repetirlo? · Could you say that another way?",
+        }[result["verdict"]]
     return result
 
 

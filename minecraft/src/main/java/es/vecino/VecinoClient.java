@@ -25,7 +25,7 @@ public final class VecinoClient implements ClientModInitializer {
     static String caption="",pose="ready";
     static int remaining;
     private static Pacing pacing=new Pacing();
-    static KeyBinding phrases,quiet,later,settings,answer;
+    static KeyBinding phrases,quiet,later,settings,answer,replay;
 
     static KeyBinding bind(String name,int key){
         return KeyBindingHelper.registerKeyBinding(new KeyBinding("key.vecino."+name,
@@ -35,6 +35,7 @@ public final class VecinoClient implements ClientModInitializer {
         Vecino.loadWords();
         phrases=bind("phrases",GLFW.GLFW_KEY_J);
         answer=bind("answer",GLFW.GLFW_KEY_R);
+        replay=bind("replay",GLFW.GLFW_KEY_V);
         quiet=bind("quiet",GLFW.GLFW_KEY_K);
         later=bind("later",GLFW.GLFW_KEY_H);
         settings=bind("settings",GLFW.GLFW_KEY_UNKNOWN);
@@ -44,10 +45,20 @@ public final class VecinoClient implements ClientModInitializer {
             var w=lookup(stack);
             if(w==null || lesson.pending() && lesson.state.word().equals(w.id())) return;
             if(level(w)>0 && !lines.isEmpty())
-                lines.add(1,Text.literal(w.example()).formatted(Formatting.DARK_AQUA));
+                lines.add(1,Text.literal(w.example()+(beginner()?" · "+w.englishExample():"")).formatted(Formatting.DARK_AQUA));
         });
     }
 
+    static String teachingLevel(){
+        String level=lesson.state.teachingLevel();
+        return lesson.state.progress().attempts()==0 || level==null || level.isBlank()?opts.difficulty:level;
+    }
+    static int speechSpeed(){
+        return opts.autoSpeed?Options.speedFor(teachingLevel()):opts.speed;
+    }
+    static boolean beginner(){
+        return opts.difficulty.equals("gentle") || teachingLevel().equals("gentle");
+    }
     static Word lookup(ItemStack stack){
         if(opts==null || lesson==null || stack.isEmpty() || stack.contains(DataComponentTypes.CUSTOM_NAME)
                 || stack.contains(DataComponentTypes.ITEM_NAME)) return null;
@@ -111,6 +122,7 @@ public final class VecinoClient implements ClientModInitializer {
             return;
         }
         while(quiet.wasPressed()) toggle();
+        while(replay.wasPressed()) if(c.currentScreen==null) Antonio.replayLast();
         while(answer.wasPressed()) if(c.currentScreen==null) Antonio.respond();
         while(later.wasPressed()) Antonio.dismissMessage();
         while(settings.wasPressed()) c.setScreen(new SettingsScreen(c.currentScreen,opts));
@@ -122,36 +134,34 @@ public final class VecinoClient implements ClientModInitializer {
         boolean interrupt=c.currentScreen!=null || c.options.hudHidden;
         if(Antonio.onLifeTick(c,interrupt)) return;
         if(opts.quiet) Antonio.dismiss();
-        else if(Antonio.danger(c)) Antonio.suspend();
+        else if(Antonio.interruptCaption(c)) Antonio.suspend();
         else if(!interrupt && !Antonio.restore() && remaining>0) remaining--;
         if(!opts.voice || opts.volume==0)Lessons.stopSpeech();
-        // Continuous mining is safe. Combat and dangerous falls are handled by danger().
+        // Movement, swimming and continuous mining don't interrupt a caption.
         boolean busy=interrupt || c.player.isUsingItem();
         if(Antonio.tick(c,busy)) return;
         var w=busy?null:lookup(c.player.getMainHandStack());
-        var prompt=pacing.tick(opts.quiet,busy || lesson.busy,lesson.pending(),
-                !lesson.state.due().isEmpty(),w!=null && level(w)>0,opts.reviewPace,opts.frequency);
-        switch(prompt){
-            case REVIEW -> show("proud","A word from last time is ready to review. ["+
-                    answer.getBoundKeyLocalizedText().getString()+"]");
-            case EXAMPLE -> {
-                lesson.expose(w.id());
-                if(opts.personality.equals("playful") && opts.jokes && w.id().equals("torch")
-                        && c.player.getMainHandStack().getCount()==1){
-                    show("pout","¡La última antorcha! · Your last torch!");
-                    Antonio.narrate("¡La última antorcha!");
-                }else{
-                    show(opts.personality.equals("playful")?"wink":"talk",w.example());
-                    Antonio.narrate(w.example());
-                }
+        var prompt=pacing.tick(opts.quiet,busy || lesson.busy,false,
+                !lesson.pending() && !lesson.state.due().isEmpty(),w!=null && level(w)>0,opts.reviewPace,opts.frequency);
+        if(prompt==Pacing.Prompt.REVIEW){
+            var review=words.get(lesson.state.due().getFirst());
+            if(review!=null){
+                show("proud","Ready to review "+review.en()+"?");
+                Antonio.captionTarget=review.id();
             }
-            default -> {}
+        }else if(prompt==Pacing.Prompt.EXAMPLE){
+            String id=pacing.topic(words.keySet(),lesson.state.priorityWords(),
+                    w==null?"":w.id(),lesson.state.word());
+            var topic=words.get(id);
+            if(topic!=null)Antonio.example(topic);
         }
     }
     static void show(String expression,String line){
         show(expression,line,"");
     }
     static void show(String expression,String line,String footer){
+        Antonio.captionTarget="";
+        Antonio.hudSpeech=false;
         pose=expression;
         caption=footer.isEmpty()?line:footer+"\n"+line;
         remaining=opts.duration;
@@ -161,7 +171,7 @@ public final class VecinoClient implements ClientModInitializer {
     private static void hud(DrawContext d){
         var client=MinecraftClient.getInstance();
         if(opts==null || opts.quiet || client.options.hudHidden || client.currentScreen!=null) return;
-        if(remaining>0)TutorHud.draw(d);
+        if(remaining>0){if(!Advancements.draw(d))TutorHud.draw(d);}
         else TutorHud.drawStatus(d,Antonio.statusLine());
     }
 }

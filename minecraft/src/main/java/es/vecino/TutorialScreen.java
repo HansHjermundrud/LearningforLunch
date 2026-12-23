@@ -9,7 +9,7 @@ import static es.vecino.VecinoClient.*;
 
 /** Paused until the player is ready. No lesson timers run during setup. */
 final class TutorialScreen extends Screen {
-    private static final String SAMPLE = "¡Hola! Soy Antonio. Vamos poco a poco.";
+    static final String SAMPLE = "Buenas, soy Antonio y vamos a jugar juntos.";
     private boolean controls;
 
     TutorialScreen() {
@@ -69,18 +69,18 @@ final class TutorialScreen extends Screen {
         int gold=0xffce76, mint=0x9ee3d4, white=0xfff8ea;
         if(!controls){
             draw.drawTexture(Vecino.id("textures/tutor/wink.png"),width/2-134,height/2-95,44,44,0,0,512,512,512,512);
-            draw.drawTextWithShadow(textRenderer,"¡Hola! I'm Antonio.",width/2-80,height/2-89,gold);
+            draw.drawTextWithShadow(textRenderer,"¡Buenas! I'm Antonio.",width/2-80,height/2-89,gold);
             draw.drawTextWithShadow(textRenderer,"Let's learn Spanish as you play.",width/2-80,height/2-72,white);
             line(draw,-45,"Each world has its own lessons and progress.",mint);
             line(draw,-25,"How much Spanish do you know?",white);
             line(draw,76,"Unsure? Try Beginner. Esc also starts there.",mint);
         }else{
             line(draw,-92,SAMPLE,gold);
-            line(draw,-79,"Hi! I'm Antonio. Let's go step by step.",white);
+            line(draw,-79,"Hi, I'm Antonio. Let's play together.",white);
             line(draw,-60,"Chop wood or craft something. I'll teach you",mint);
             line(draw,-48,"a phrase, then ask you to try it. Take your time.",mint);
             line(draw,-28,key(answer)+"Type an answer or resume a question.",white);
-            line(draw,-15,key(phrases)+"Replay phrases, read feedback or practise.",white);
+            line(draw,-15,key(phrases)+"Feedback and practice.   "+key(replay)+"Replay voice.",white);
             line(draw,-2,key(later)+"Hide a message.   "+key(quiet)+"Quiet mode.",white);
             line(draw,18,opts.hints?"Mistakes are fine. Ask for a hint if stuck.":"Mistakes are fine. You can turn hints on.",mint);
             line(draw,31,"Pause > Spanish settings to change the pace.",mint);

@@ -28,6 +28,7 @@ class AntonioContent(unittest.TestCase):
             self.assertRegex(key, r"^[a-zA-Z][a-zA-Z0-9_-]{0,31}$")
             self.assertIn(row["es"], row["example"].casefold())
             self.assertTrue(row["en"].strip())
+            self.assertTrue(row["englishExample"].strip())
             for form in [row["es"], *row["aliases"]]:
                 self.assertTrue(form.strip())
                 self.assertNotIn(form.casefold(), vocabulary, form)

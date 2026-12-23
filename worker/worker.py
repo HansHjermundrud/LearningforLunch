@@ -107,13 +107,65 @@ def beginner_match(noun, valid, words):
                    for other in [bare(form)])
 
 
+def teaching_profile(attempts, starting):
+    """Recompute from LFL's history. Repeating a correction can't raise the level."""
+    # Keep one first retrieval per word, skill and visit. A review due during
+    # the same visit has its own scheduling, but is not another independent visit.
+    seen = set()
+    recent = []
+    for a in attempts:
+        visit = a.get("note") or a.get("ts", "")[:10]
+        key = visit, a["node"], a["check"]
+        if key not in seen:
+            seen.add(key)
+            recent.append((visit, a))
+    recent = recent[-12:]
+    wins = [(visit, a) for visit, a in recent if a["independent"] and a["result"] == "pass"]
+    n, correct = len(recent), len(wins)
+    visits = len({visit for visit, _ in wins})
+    words = len({a["node"] for _, a in wins})
+    production = len({a["node"] for _, a in wins if a["check"] in ("request", "explain")})
+    level = starting
+    if n >= 4 and correct * 2 <= n:
+        level = "gentle"
+    elif n >= 8 and correct * 8 >= n * 7 and visits >= 2 and words >= 3 and production >= 2:
+        level = "challenge"
+    elif starting == "gentle" and n >= 5 and correct * 5 >= n * 4 and visits >= 2 and words >= 3:
+        level = "steady"
+    elif starting == "challenge" and n >= 4 and correct * 4 < n * 3:
+        level = "steady"
+    return level, dict(retrievals=n, independentWins=correct, successfulVisits=visits,
+                       successfulWords=words, productionWords=production)
+
+
+def priority_words(attempts, due, level):
+    """Scheduled reviews first, then weak skills and fresh transfer opportunities."""
+    histories = {}
+    for a in attempts:
+        histories.setdefault(a["node"], []).append(a)
+    repair, transfer = [], []
+    for key in dict.fromkeys(a["node"] for a in reversed(attempts)):
+        history = histories[key]
+        skill = next_skill(history, level)
+        if skill == "review":
+            continue
+        target = repair if any(a["check"] == skill for a in history) else transfer
+        target.append(key)
+    return list(dict.fromkeys([c["node"] for c in due] + repair + transfer))
+
+
 def support_for(attempts, key, difficulty):
     """Use durable evidence across visits, without overwriting the chosen preset."""
     def independent_win(attempt):
         return attempt["result"] == "pass" and attempt["independent"]
 
-    recent = attempts[-3:]
-    latest = next((a for a in reversed(attempts) if a["node"] == key), None)
+    # Optional assisted rehearsal after an independent win neither promotes
+    # the learner nor erases the evidence needed to detect a real lapse.
+    def rehearsal(a):
+        return a.get("kind") == "practice" and a["result"] == "pass" and not a["independent"]
+
+    recent = [a for a in attempts[-3:] if not rehearsal(a)]
+    latest = next((a for a in reversed(attempts) if a["node"] == key and not rehearsal(a)), None)
     wins = sum(independent_win(a) for a in recent)
     if (latest and not independent_win(latest)) or len(recent) - wins >= 2:
         return "guided"
@@ -235,12 +287,13 @@ class Lesson:
 
     def learner_state(self, key, assisted):
         # Keep raw answers, profile IDs, dates and session tokens local.
-        fields = ("result", "independent", "misconception", "kind", "check")
+        fields = ("result", "quality", "independent", "misconception", "kind", "check")
         history = [a for a in self.attempts if a["node"] == key]
         due = any(c["node"] == key for c in self.due)
         recent = [a for a in self.attempts[-16:] if a["node"] in self.words]
         return dict(history=[{k: a.get(k) for k in fields} for a in history[-5:]],
-                    difficulty=self.difficulty, support=support_for(self.attempts, key, self.difficulty),
+                    difficulty=self.difficulty, startingLevel=self.starting, bilingual=self.bilingual,
+                    evidence=self.evidence, support=support_for(self.attempts, key, self.difficulty),
                     due=due, assisted=bool(assisted),
                     this_session=[a["node"] for a in recent if a.get("note") == self.session][-5:],
                     previous=[a["node"] for a in recent if a.get("note") != self.session][-5:],
@@ -284,24 +337,24 @@ class Lesson:
             prompt = f"Ask a friend for {word['en']} in Spanish."
         elif len(history) % 2:
             prompt = f"What's the Spanish word for {word['en']}?"
-        if ambient:
+        if ambient and req["fact"] != "activity":
             prompt = CONTEXT.get(key, "One more round.") + " " + prompt
             if history and history[-1]["result"] in ("fail", "unknown") and mode == "name":
                 prompt = REPAIR.get(key, prompt)
         hint = "Starts with " + word["es"][:min(2, len(word["es"]) - 1)] + "..."
         if mode == "request":
-            hint = "Start your request with ¿Me das…?"
+            hint = "Start with ¿Me das…? · Can you give me…?"
         aliases = word.get("aliases", [])
         live = False
         if ambient and req.get("live") is True:
-            options = {}
+            state = self.learner_state(key, req.get("exposed"))
+            options = dict(state=state)
             if self.transport is not None:
-                state = self.learner_state(key, req.get("exposed"))
                 if self.folder.with_suffix(".lfl-link.json").is_file():
                     evidence = adapter("link_profile").evidence(self.folder, key)
                     if evidence:
                         state["linked_spanish"] = evidence
-                options.update(transport=self.transport, state=state)
+                options["transport"] = self.transport
             try:
                 turn = generate(key, word["en"], req["fact"], mode,
                                 "normal" if difficulty == "steady" else difficulty,
@@ -318,7 +371,7 @@ class Lesson:
             prompt += " Just the Spanish name is enough."
         elif support == "guided" and mode == "request":
             prompt += " A short request is fine."
-        elif support == "stretch" and not live and mode == "name":
+        elif support == "stretch" and not live and mode == "name" and not self.bilingual:
             prompt = f"¿Cómo se dice “{word['en']}” en español?"
         required = [word["es"]] + ([mode] if mode != "name" else [])
         # The immutable inline check carries the exact prompt, accepted forms,
@@ -346,7 +399,7 @@ class Lesson:
         matched = gentle and mode in ("name", "request") and beginner_match(noun, valid, self.words)
         if matched:
             if mode == "request" and not request:
-                return self.guide(pending, "Right word! Ask for it with ¿Me das …?")
+                return self.guide(pending, "Right word! Try ¿Me das …? · Can you give me …?")
             self.minor_slip = noun not in valid
         if self.transport is not None and req.get("live") is True:
             review = provider("evaluate", word["en"], mode, pending["question"], text, self.deadline,
@@ -403,8 +456,12 @@ class Lesson:
 
     def handle(self, req):
         self.session = req["session"]
-        self.difficulty = req.get("difficulty", "steady")
-        require(self.difficulty in ("gentle", "steady", "normal", "challenge"))
+        self.starting = req.get("difficulty", "steady")
+        if self.starting == "normal":
+            self.starting = "steady"
+        require(self.starting in ("gentle", "steady", "challenge"))
+        self.difficulty, self.evidence = teaching_profile(self.attempts, self.starting)
+        self.bilingual = "gentle" in (self.starting, self.difficulty)
         action = req["action"]
         message, attempt = "", {}
         p = self.pending
@@ -453,13 +510,22 @@ class Lesson:
                 word = self.words[attempt["node"]]
                 message = ("¡Bien! " if attempt["result"] == "pass" else "Let's practise this one. ")
                 message += word["es"] + " — " + word["example"]
+                if self.bilingual:
+                    intro = "Nice work!" if attempt["result"] == "pass" else "Let's practise this one."
+                    message = f"{intro} {word['es']} · {word['en']}"
                 if attempt.get("misconception") == "wood-stone":
-                    message = "Piedra is stone. Madera is wood. " + word["example"]
+                    message = "Piedra is stone. Madera is wood."
+                    if not self.bilingual:
+                        message += " " + word["example"]
         if self.feedback:
             message = self.feedback
         p = self.pending or {}
+        # Report the level after recording the attempt, including on a retry of
+        # the same receipt. Reconnecting yields exactly the same recommendation.
+        level, _ = teaching_profile(self.attempts, self.starting)
         return dict(ok=True, rev=self.data["rev"], pending=p.get("id", ""),
-                    progress=progress(self.attempts, self.session, self.difficulty),
+                    teachingLevel=level, priorityWords=priority_words(self.attempts, self.due, level),
+                    progress=progress(self.attempts, self.session, level),
                     question=p.get("question", ""), mode=p.get("check", ""), choices=[],
                     live=assessed if action == "answer" else bool(p.get("key", {}).get("live")),
                     clarify=clarify,
@@ -473,7 +539,7 @@ class Lesson:
 def run(req, profiles, bank, *, transport=None):
     require(req["v"] == 1 and req["action"] in ("sync", "ask", "opportunity", "hint", "answer", "unknown"))
     if req["action"] == "opportunity":
-        require(req["fact"] in FACTS or req["fact"] in ("craft", "practice"))
+        require(req["fact"] in FACTS or req["fact"] in ("craft", "practice", "activity"))
     for key in ("profile", "session", "id"):
         require(str(UUID(req[key])) == req[key])
     require(type(req.get("threshold", 2)) is int and 1 <= req.get("threshold", 2) <= 10)

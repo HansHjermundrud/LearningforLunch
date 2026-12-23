@@ -1,5 +1,8 @@
 import io
+import json
 import os
+import subprocess
+import sys
 import unittest
 from unittest.mock import patch
 
@@ -86,8 +89,42 @@ class SpanishSpeech(unittest.TestCase):
     @patch.dict(os.environ, VECINO_PIPER_MODEL="missing.onnx")
     @patch.object(voice.subprocess, "run")
     def test_broken_model_does_not_change_voice(self, run):
-        self.assertFalse(voice.respond(REQUEST)["spoken"])
+        response = voice.respond(REQUEST)
+        self.assertFalse(response["spoken"])
+        self.assertIn("Piper", response["error"])
         run.assert_not_called()
+
+    @unittest.skipUnless(os.environ.get("VECINO_PIPER_MODEL"), "Optional Piper model not configured")
+    def test_worker_serves_burst_and_recovers_after_invalid_request(self):
+        lines = ["He cortado madera.", "¡Bien!\n¿Me das pan?", "Una antorcha."] * 3
+        requests = [json.dumps(dict(REQUEST, line=line, speed=-3)) for line in lines]
+        requests.insert(2, "{broken")
+        child = subprocess.run([sys.executable, "-I", "-B", "-X", "utf8", voice.__file__, "--serve"],
+                               input="\n".join(requests) + "\n", capture_output=True, encoding="utf-8",
+                               env=dict(os.environ, VECINO_RENDER_ONLY="1"), timeout=45, check=True)
+        replies = [json.loads(row) for row in child.stdout.splitlines()]
+        self.assertEqual(len(replies), len(requests))
+        self.assertIn("error", replies.pop(2))
+        for response in replies:
+            self.assertTrue(response["rendered"])
+            self.assertFalse(response["spoken"])
+            self.assertNotIn("error", response)
+
+    @unittest.skipUnless(os.name == "nt" and os.environ.get("VECINO_PIPER_MODEL"),
+                         "Optional Piper model not configured")
+    def test_emotions_are_distinct_and_repeatable(self):
+        import wave
+        model = os.environ["VECINO_PIPER_MODEL"]
+        outputs = {}
+        for emotion in ["neutral", *voice.TONES]:
+            args = model, "¡Otra vez en casa!", 70, -1, emotion
+            data = voice.spanish_wav(*args)
+            self.assertEqual(data, voice.spanish_wav(*args))
+            with wave.open(io.BytesIO(data)) as wav:
+                self.assertTrue(any(wav.readframes(wav.getnframes())))
+                outputs[emotion] = wav.getnframes()
+        self.assertGreater(outputs["sad"], outputs["neutral"])
+        self.assertEqual(len(outputs), len(set(outputs.values())))
 
     @unittest.skipUnless(os.name == "nt" and os.environ.get("VECINO_PIPER_MODEL"),
                          "Optional Piper model not configured")
@@ -105,3 +142,8 @@ class SpanishSpeech(unittest.TestCase):
                 rendered.append(samples)
         self.assertGreater(len(rendered[1]), len(rendered[0]))
         self.assertGreater(len(rendered[2]), len(rendered[1]))
+        hits = voice.spanish_wav.cache_info().hits
+        for _ in range(5):
+            replay = voice.spanish_wav(os.environ["VECINO_PIPER_MODEL"], "He cortado madera.", 70, -3)
+            self.assertEqual(replay, data)
+        self.assertEqual(voice.spanish_wav.cache_info().hits, hits + 5)

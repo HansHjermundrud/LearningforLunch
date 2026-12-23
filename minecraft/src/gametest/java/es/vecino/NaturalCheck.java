@@ -23,6 +23,11 @@ final class NaturalCheck {
     private BlockPos tree;
     private CompletableFuture<Boolean> harvest;
     private String pending;
+    private final PlayerCheck playerCheck;
+
+    NaturalCheck(PlayerCheck playerCheck) {
+        this.playerCheck = playerCheck;
+    }
 
     private void next(int phase) {
         stage = phase;
@@ -66,6 +71,10 @@ final class NaturalCheck {
 
     void tick(MinecraftClient c, String name) {
         if (lesson == null || c.player == null || c.player.age < 80) return;
+        if (playerCheck != null && stage == 4) {
+            playerCheck.tick(c);
+            return;
+        }
         require(++ticks < 2400, "Natural timeout phase " + stage + " status " + lesson.status);
         if (lesson.busy || ticks < 6) return;
         var r = lesson.state;
@@ -74,10 +83,15 @@ final class NaturalCheck {
                 if (c.currentScreen != null || !c.player.isOnGround()) return;
                 require(c.interactionManager.getCurrentGameMode() == GameMode.SURVIVAL && !lesson.pending(),
                         "Need new survival world");
-                opts.codex = opts.assessment = true;
-                opts.budget = 7;
-                opts.voice = false;
-                opts.save();
+                if (playerCheck == null) {
+                    opts.codex = opts.assessment = true;
+                    opts.budget = 7;
+                    opts.voice = false;
+                    opts.save();
+                } else {
+                    require(!opts.codex && !opts.assessment && opts.voice && "gentle".equals(opts.difficulty),
+                            "Expected offline Beginner setup");
+                }
                 next(1);
             }
             case 1 -> {
@@ -87,6 +101,12 @@ final class NaturalCheck {
             case 2 -> {
                 require(c.world.getBlockState(tree).isIn(BlockTags.LOGS), "Tree lost");
                 capture(c, name + "-natural-tree");
+                if (playerCheck != null) {
+                    // Exercise vanilla client mining progress and packet delivery, without
+                    // granting the player a tool or injecting server-side harvest stats.
+                    next(10);
+                    return;
+                }
                 var server = c.getServer();
                 var id = c.player.getUuid();
                 harvest = server.submit(() -> {
@@ -95,6 +115,20 @@ final class NaturalCheck {
                             && player.interactionManager.tryBreakBlock(tree);
                 });
                 next(3);
+            }
+            case 10 -> {
+                require(ticks < 300, "Mining a natural log took too long");
+                if (!c.world.getBlockState(tree).isIn(BlockTags.LOGS)) {
+                    require(c.world.isAir(tree), "Natural log replaced unexpectedly");
+                    playerCheck.walk(c);
+                    next(4);
+                    return;
+                }
+                var hit = c.world.raycast(new RaycastContext(c.player.getEyePos(), Vec3d.ofCenter(tree),
+                        RaycastContext.ShapeType.COLLIDER, RaycastContext.FluidHandling.NONE, c.player));
+                require(hit.getBlockPos().equals(tree), "No longer facing the tree");
+                if (c.interactionManager.updateBlockBreakingProgress(tree, hit.getSide()))
+                    c.player.swingHand(net.minecraft.util.Hand.MAIN_HAND);
             }
             case 3 -> {
                 if (!harvest.isDone()) return;

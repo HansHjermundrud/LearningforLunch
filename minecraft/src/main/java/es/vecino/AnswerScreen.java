@@ -39,7 +39,10 @@ final class AnswerScreen extends Screen {
         if(!chat && opts.hints)addDrawableChild(ButtonWidget.builder(Text.literal("Hint"),b->Antonio.send("hint","",""))
             .dimensions(x+51,y+25,42,20).build());
         replay=addDrawableChild(ButtonWidget.builder(Text.literal("Replay"),button->{
-            if(canReplay())Antonio.audio(feedback.isBlank()?Antonio.question():feedback,opts.speed);
+            if(canReplay()){
+                portrait.react(feedback.isBlank()?"ready":responseMood);
+                Antonio.audio(feedback.isBlank()?Antonio.question():feedback,speechSpeed());
+            }
             setFocused(input);
         }).dimensions(x+96,y+25,43,20).build());
         replay.active=canReplay();
@@ -73,7 +76,7 @@ final class AnswerScreen extends Screen {
         Antonio.send(chat?"chat":"answer","",value);
     }
     void showChat(boolean live,String message){
-        responseMood=live?"talk":"sorry";
+        responseMood=!live?"sorry":opts.jokes && opts.personality.equals("playful")?"wink":"talk";
         portrait.react(responseMood);
         replySource=live?"Live Codex":Antonio.status();
         feedback=message;
@@ -103,39 +106,22 @@ final class AnswerScreen extends Screen {
             mood=next;
             since=System.nanoTime();
         }
-        String frame(double t){
-            return switch(mood){
-                case "ready" -> t<0.55?"ready":t<1.25?"talk":"listen";
-                case "typing" -> t%5.5<4.7?"listen":"think";
-                case "waiting" -> t%4.2<3.4?"think":"listen";
-                case "hint" -> t<0.45?"think":t<2.4?"hint":"listen";
-                case "explain" -> t<0.6?"talk":t<2.6?"explain":"ready";
-                case "talk" -> t<1.2?"talk":t<1.8 && opts.jokes?"wink":"listen";
-                default -> mood;
-            };
-        }
         void draw(DrawContext d,int x,int y,int size){
             double t=(System.nanoTime()-since)*1e-9;
             boolean waiting=mood.equals("waiting");
-            double breath=Math.sin(t*2.6);
-            double bounce=Math.sin(Math.PI*Math.min(1,t/0.52));
-            double lift=switch(mood){
-                case "ready","hint" -> 4*bounce;
-                case "typing" -> -2*bounce;
-                case "talk","explain" -> t<1.5?Math.sin(10*t)*1.5:0;
-                default -> 0;
-            };
+            String frame=Personality.frame(mood,t,opts.jokes,opts.personality);
+            double lift=size*Personality.lift(mood,t,opts.personality);
             var m=d.getMatrices();
             m.push();
-            m.translate(x,(float)(y-breath-lift),0);
+            m.translate(x,(float)(y-lift),0);
             m.scale(size/62f,size/62f,1);
-            d.drawTexture(Vecino.id("textures/tutor/"+frame(t)+".png"),0,0,62,62,0,0,512,512,512,512);
-            m.pop();
+            d.drawTexture(Vecino.id("textures/tutor/"+frame+".png"),0,0,62,62,0,0,512,512,512,512);
             if(waiting)for(int i=0;i<3;i++){
-                int left=x+45+i*5;
-                int top=y+4-(int)(2*Math.sin(t*6-i));
+                int left=45+i*5;
+                int top=4-(int)(2*Math.sin(t*6-i));
                 d.fill(left,top,left+3,top+3,0xff9ee3d4);
             }
+            m.pop();
         }
     }
     private void panel(DrawContext d,int cx,int cy,int top,String title,String source){

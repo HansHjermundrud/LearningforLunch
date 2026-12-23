@@ -18,7 +18,7 @@ final class FeedbackScreen extends Screen {
     }
     @Override protected void init(){
         var replay=addDrawableChild(ButtonWidget.builder(Text.literal("Replay"),button->{
-            if(!lesson.pending())Antonio.narrate(message);
+            if(!lesson.pending())Antonio.replayFeedback();
         }).dimensions(width/2-125,height/2+60,120,20).build());
         replay.active=opts.voice && !opts.quiet && opts.volume>0;
         addDrawableChild(ButtonWidget.builder(Text.literal("Back"),button->close())

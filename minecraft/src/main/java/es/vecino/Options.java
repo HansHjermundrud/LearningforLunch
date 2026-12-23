@@ -13,10 +13,12 @@ final class Options {
     int budget=1000;
     // Vanilla movement and recipe notifications occupy the right side.
     boolean quiet, left = true, voice, hidePortrait;
-    boolean dismissKeyChecked, tutorialComplete;
+    boolean dismissKeyChecked, tutorialComplete, autoSpeed;
+    boolean celebrations = true;
     boolean hints = true, history = true, jokes = true;
     int size = 72, duration = 300, frequency = 1800, reviewPace = 12000;
     int threshold = 2, volume = 70, speed;
+    private int labelVersion = 1;
     String language = "auto", personality = "friendly", difficulty = "steady";
     Set<String> pins = new HashSet<>();
 
@@ -73,6 +75,16 @@ final class Options {
             saved.frequency = saved.frequency <= 0 ? 0 : Math.max(saved.frequency, 600);
             saved.reviewPace = saved.reviewPace <= 0 ? 0 : Math.max(saved.reviewPace, 1200);
             saved.path = path;
+            // Older beginner worlds forced Both for every item. They did not
+            // record whether a player had deliberately selected that same mode.
+            // Store the migration once so future explicit choices survive reload.
+            if (!json.has("labelVersion") || saved.labelVersion < 1) {
+                saved.labelVersion = 1;
+                if (saved.difficulty.equals("gentle") && saved.language.equals("both")) {
+                    saved.language = "auto";
+                    saved.save();
+                }
+            }
             return saved;
         } catch (IOException | RuntimeException error) {
             // Leave damaged settings and their original profile pointer available for recovery.
@@ -101,15 +113,20 @@ final class Options {
         }
     }
 
+    static int speedFor(String name){
+        return switch(name){ case "gentle" -> -3; case "challenge" -> 0; default -> -1; };
+    }
+
     void preset(String name) {
         difficulty = name;
-        speed = switch (name) { case "gentle" -> -3; case "challenge" -> 0; default -> -1; };
+        autoSpeed = true;
+        speed = speedFor(name);
         duration = name.equals("gentle") ? 400 : 300;
         hints = !name.equals("challenge");
         threshold = switch (name) { case "gentle" -> 3; case "challenge" -> 1; default -> 2; };
         frequency = switch (name) { case "gentle" -> 3600; case "challenge" -> 1200; default -> 1800; };
         reviewPace = frequency * 2;
-        language = name.equals("gentle") ? "both" : "auto";
+        language = "auto";
     }
 
     void restore(String json) {
@@ -122,12 +139,14 @@ final class Options {
         hints = old.hints;
         history = old.history;
         jokes = old.jokes;
+        celebrations = old.celebrations;
         size = old.size;
         duration = old.duration;
         frequency = old.frequency;
         reviewPace = old.reviewPace;
         threshold = old.threshold;
         volume = old.volume;
+        autoSpeed = old.autoSpeed;
         speed = old.speed;
         language = old.language;
         personality = old.personality;

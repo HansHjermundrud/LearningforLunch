@@ -24,7 +24,13 @@ public final class ClientCheck implements ClientModInitializer {
     private final SurvivalCheck survival = new SurvivalCheck();
     private final RestartCheck restart = new RestartCheck();
     private final ScenarioCheck scenario = Boolean.getBoolean("vecino.scenarioCheck") ? new ScenarioCheck() : null;
-    private final NaturalCheck natural = Boolean.getBoolean("vecino.naturalCheck") ? new NaturalCheck() : null;
+    private final PlayerCheck player = Boolean.getBoolean("vecino.playerCheck") ? new PlayerCheck() : null;
+    private final ActivityPlayCheck activities = Boolean.getBoolean("vecino.activityCheck") ? new ActivityPlayCheck() : null;
+    private final CelebrationCheck celebration = Boolean.getBoolean("vecino.celebrationCheck") ? new CelebrationCheck() : null;
+    private final ReplyCheck reply = Boolean.getBoolean("vecino.replyCheck") ? new ReplyCheck() : null;
+    private final ReactionCheck reactions = Boolean.getBoolean("vecino.reactionCheck") ? new ReactionCheck() : null;
+    private final NaturalCheck natural = player != null || Boolean.getBoolean("vecino.naturalCheck")
+            ? new NaturalCheck(player) : null;
     private int ticks;
     private boolean opened;
     private boolean checked;
@@ -55,7 +61,9 @@ public final class ClientCheck implements ClientModInitializer {
         }
         if (c.currentScreen instanceof TutorialScreen screen) {
             if(Boolean.getBoolean("vecino.restartCheck"))throw new AssertionError("Repeated tutorial");
-            TutorialCheck.accept(screen);
+            if (player != null) player.setup(screen);
+            else if (activities != null) activities.setup(screen);
+            else TutorialCheck.accept(screen);
             return;
         }
         if (c.currentScreen instanceof GameMenuScreen pause) pause.close();
@@ -72,6 +80,14 @@ public final class ClientCheck implements ClientModInitializer {
             if (!name.equals(create.getWorldCreator().getWorldDirectoryName()))
                 throw new AssertionError("Expected unique world");
             create.keyPressed(GLFW.GLFW_KEY_ENTER, 0, 0);
+        } else if (celebration != null) {
+            celebration.tick(c);
+        } else if (reply != null) {
+            reply.tick(c);
+        } else if (reactions != null) {
+            reactions.tick(c);
+        } else if (activities != null) {
+            activities.tick(c);
         } else if (scenario != null) {
             if(scenario.finished()) c.scheduleStop();
             else scenario.tick(c);

@@ -38,7 +38,7 @@ public final class ClientNames {
 
     public static boolean matches(ItemStack stack, String query) {
         var word = visible(stack);
-        if (word == null) return false;
+        if (word == null || VecinoClient.level(word)==0) return false;
         if (word.en().toLowerCase(Locale.ROOT).contains(query)
                 || word.es().toLowerCase(Locale.ROOT).contains(query)) return true;
         for (String alias : word.aliases()) {

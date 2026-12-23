@@ -24,11 +24,31 @@ final class ScenarioCheck {
     private int phase, ticks, revision;
     private BlockPos target;
     private CompletableFuture<Boolean> action;
-    private int jumpAt, visibleFor;
+    private int appearedAt, visibleFor, sprintTicks, submergedTicks;
     private String movingCaption;
-    private boolean airborne;
+    private boolean crossedDrop, replaying;
+    private BlockPos start;
+    private static final boolean voice = Boolean.getBoolean("vecino.voiceCheck");
 
-    boolean finished() { return phase == 14; }
+    // A reproducible route for real movement inputs, including a harmless
+    // three-block descent and a pool with room to submerge completely.
+    private void buildCourse(net.minecraft.server.world.ServerWorld world) {
+        for(int z=0;z<=32;z++){
+            int floor=z<17?-1:-4;
+            for(int x=-2;x<=2;x++){
+                for(int y=floor+1;y<=4;y++)
+                    world.setBlockState(start.add(x,y,z), Blocks.AIR.getDefaultState());
+                for(int y=z>=24?-7:floor;y<=floor;y++)
+                    world.setBlockState(start.add(x,y,z), Blocks.STONE.getDefaultState());
+            }
+        }
+        for(int z=25;z<=31;z++)
+            for(int x=-1;x<=1;x++)
+                for(int y=-6;y<=-4;y++)
+                    world.setBlockState(start.add(x,y,z), Blocks.WATER.getDefaultState());
+    }
+
+    boolean finished() { return phase == 17; }
 
     private void advance() {
         System.out.println("Offline scenario completed phase " + phase++);
@@ -59,10 +79,13 @@ final class ScenarioCheck {
                 opts.voice = false;
                 opts.frequency = 160;
                 revision = lesson.state.rev();
-                target = c.player.getBlockPos().south(2);
+                start = c.player.getBlockPos();
+                target = start.south(2);
                 action = server.submit(() -> {
+                    ActivitiesCheck.run(server);
                     var player = server.getPlayerManager().getPlayer(id);
                     var world = server.getWorld(dimension);
+                    buildCourse(world);
                     player.setStackInHand(Hand.MAIN_HAND, new ItemStack(Items.IRON_PICKAXE));
                     world.setBlockState(target.down(), Blocks.STONE.getDefaultState());
                     for (int i = -1; i <= 1; i++) {
@@ -97,6 +120,7 @@ final class ScenarioCheck {
                 if (ticks < 200 || Antonio.danger(c)) return;
                 require(remaining>0 && caption.contains("piedra"), "Lost caption after danger");
                 require(lesson.state.rev() == revision && !lesson.pending(), "Unexpected grade or question");
+                opts.voice=voice;
                 action = server.submit(() -> {
                     var world = server.getWorld(dimension);
                     var player = server.getPlayerManager().getPlayer(id);
@@ -110,29 +134,68 @@ final class ScenarioCheck {
                 advance();
             }
             case 4 -> {
+                if(replaying){
+                    require(remaining>=opts.duration-1 && caption.equals(movingCaption),
+                            "V failed to restore the same caption's full reading time");
+                    require(lesson.calls == 0 && lesson.state.rev() == revision, "Replay graded or used a call");
+                    System.out.println("HUD replay restored the torch caption timer");
+                    replaying=false;
+                }
                 if (!action.isDone()) return;
-                require(action.join(), "Survival torch placement failed");
-                if (jumpAt==0) {
+                require(action.join(), "Course setup or torch placement failed");
+                var player=c.player;
+                if (appearedAt==0) {
+                    // Start walking BEFORE the next line appears.
+                    if(remaining<=10){
+                        player.setYaw(0);
+                        player.setPitch(0);
+                        c.options.forwardKey.setPressed(true);
+                    }
                     if (remaining <= 0 || !Antonio.phrase().contains("antorcha")) return;
-                    jumpAt=ticks;
+                    require(player.getZ()>start.getZ()+1 && !player.isSprinting(),
+                            "Expected to be walking at caption arrival");
+                    appearedAt=ticks;
                     visibleFor=remaining;
                     movingCaption=caption;
-                    c.options.jumpKey.setPressed(true);
-                    c.options.forwardKey.setPressed(true);
-                    c.options.sprintKey.setPressed(true);
                     return;
                 }
-                require(remaining==visibleFor-(ticks-jumpAt) && caption.equals(movingCaption),
-                        "Movement interrupted the torch caption");
-                airborne |= !c.player.isOnGround();
-                c.options.jumpKey.setPressed(false);
-                if(ticks-jumpAt<4)return;
-                c.options.forwardKey.setPressed(false);
-                c.options.sprintKey.setPressed(false);
-                require(airborne && c.player.isSprinting(), "Expected a sprint jump");
-                net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory,
-                        "sprint-jump.png",c.getFramebuffer(),ignored -> {});
-                System.out.println("Movement check passed: torch caption survived sprint jump");
+                if(submergedTicks<30){
+                    int elapsed=ticks-appearedAt;
+                    require(remaining>0 && remaining==visibleFor-elapsed && caption.equals(movingCaption)
+                            && c.currentScreen==null && !c.options.hudHidden,
+                            "Movement interrupted caption at "+player.getPos()+" after "+elapsed+" ticks");
+                    c.options.sprintKey.setPressed(elapsed>=20 && player.getZ()<start.getZ()+21);
+                    c.options.jumpKey.setPressed(elapsed==23);
+                    if(player.isSprinting())sprintTicks++;
+                    if(elapsed==27){
+                        require(!player.isOnGround() && player.isSprinting(),"Expected a sprint jump");
+                        net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory,
+                                "sprint-jump.png",c.getFramebuffer(),ignored -> {});
+                    }
+                    crossedDrop |= player.fallDistance>2;
+                    if(player.getZ()>=start.getZ()+21)player.setSprinting(false);
+                    if(!player.isSubmergedInWater())return;
+                    c.options.forwardKey.setPressed(false);
+                    if(++submergedTicks<30)return;
+                    require(crossedDrop && sprintTicks>=30 && player.getAir()<player.getMaxAir(),
+                            "Did not exercise the drop, sprint and underwater traversal");
+                    net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory,
+                            "underwater.png",c.getFramebuffer(),ignored -> {});
+                    System.out.println("Caption survived walking at arrival, "+sprintTicks+
+                            " sprint ticks, a three-block descent and 30 submerged ticks");
+                    if(voice){
+                        KeyBinding.onKeyPressed(InputUtil.fromKeyCode(GLFW.GLFW_KEY_V,0));
+                        replaying=true;
+                    }
+                    action=server.submit(()->{
+                        server.getPlayerManager().getPlayer(id).requestTeleport(
+                                start.getX()+0.5,start.getY(),start.getZ()+0.5);
+                        return true;
+                    });
+                    return;
+                }
+                if(player.isTouchingWater() || !player.isOnGround())return;
+                opts.voice=false;
                 require(lesson.calls == 0 && lesson.state.rev() == revision, "Unexpected call or grading");
                 System.out.println("Scenario passed: three stone harvests, damage suppression and torch placement");
                 KeyBinding.onKeyPressed(InputUtil.fromKeyCode(GLFW.GLFW_KEY_R, 0));
@@ -222,6 +285,7 @@ final class ScenarioCheck {
                 require(action.join(),"Repeat did not change vanilla crafted count");
                 require(lesson.calls==0 && lesson.state.rev()==revision,"Craft used budget or awarded progress");
                 System.out.println("J toggle, grouped first crafts and repeat suppression passed");
+                opts.voice=voice;
                 action=server.submit(()->{
                     var player=server.getPlayerManager().getPlayer(id);
                     player.kill();
@@ -242,6 +306,24 @@ final class ScenarioCheck {
                         "Missing bilingual respawn joke");
                 require(lesson.state.rev()==revision,"Respawn changed progress");
                 System.out.println("Respawn joke passed");
+                advance();
+            }
+            case 14,15,16 -> {
+                if(ticks==20){
+                    var label=switch(phase){case 14->"laugh";case 15->"sad";default->"angry";};
+                    net.minecraft.client.util.ScreenshotRecorder.saveScreenshot(c.runDirectory,
+                            label+".png",c.getFramebuffer(),ignored -> {});
+                }
+                if(ticks<80 || voice && Antonio.voiceStatus.equals("Testing voice..."))return;
+                require(!voice || Antonio.voiceStatus.equals("Speech rendered silently"),Antonio.voiceStatus);
+                if(phase<16){
+                    var reaction=Personality.action(phase==14?"use_cookie":"kill_skeleton",0,true,"friendly","steady");
+                    show(reaction.pose(),reaction.es(),reaction.en());
+                    Antonio.narrate(reaction.es());
+                    advance();
+                    return;
+                }
+                System.out.println("Three emotional portraits and voice lines passed");
                 advance();
                 c.world.disconnect();
                 c.disconnect();

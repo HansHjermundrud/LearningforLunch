@@ -11,6 +11,47 @@ final class Pacing {
     static boolean canQueue(int elapsed,int interval){
         return interval>0 && elapsed>=interval-Math.min(300,interval/4);
     }
+    // Compare only actions that actually happened. Never queue a backlog.
+    static int relevance(String level,int tier,int mastery,int priority,boolean due,int elapsed,int interval){
+        int learner=switch(level){case "challenge" -> 2; case "steady" -> 1; default -> 0;};
+        // A new harvest of a word still being learnt is useful even before
+        // its first grade. Preserve it in the ordinary end-of-interval window.
+        // Antonio checks the full global interval again before showing it.
+        if(tier>learner || !canQueue(elapsed,interval))return -1;
+        if(mastery>=2 && !due && priority<0 && elapsed<2L*interval)return -1;
+        int base=10+tier*3+(mastery==0?2:0);
+        return base+(due?100:0)+(priority<0?0:60-Math.min(priority,40));
+    }
+
+    // Keep playing after the last milestone. Cycle through the bank and
+    // interleave repairs, without letting a single held tool monopolize it.
+    private final java.util.Set<String> offered=new java.util.HashSet<>();
+    private int rounds;
+    String topic(java.util.Collection<String> bank, java.util.List<String> priorities,
+                 String held, String pending){
+        if(bank.isEmpty())return "";
+        for(int pass=0;pass<2;pass++){
+            String chosen="";
+            if(rounds%3==0 && bank.contains(held) && !held.equals(pending) && !offered.contains(held))
+                chosen=held;
+            if(chosen.isEmpty() && rounds%2==0){
+                for(String id:priorities)
+                    if(bank.contains(id) && !id.equals(pending) && !offered.contains(id)){chosen=id;break;}
+            }
+            if(chosen.isEmpty()){
+                for(String id:bank)
+                    if(!id.equals(pending) && !offered.contains(id)){chosen=id;break;}
+            }
+            if(!chosen.isEmpty()){
+                offered.add(chosen);
+                rounds++;
+                return chosen;
+            }
+            offered.clear();
+        }
+        return "";
+    }
+
     void captionShown(){
         safe=sinceAny=0;
     }
@@ -30,7 +71,7 @@ final class Pacing {
             sinceReview=sinceAny=0;
             return Prompt.REVIEW;
         }
-        if(exampleInterval>0 && sinceExample>=exampleInterval && familiar){
+        if(exampleInterval>0 && sinceExample>=(familiar?exampleInterval:Math.max(2400L,2L*exampleInterval))){
             sinceExample=sinceAny=0;
             return Prompt.EXAMPLE;
         }

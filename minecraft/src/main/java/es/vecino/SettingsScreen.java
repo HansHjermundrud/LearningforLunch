@@ -89,13 +89,18 @@ final class SettingsScreen extends Screen {
                         o.duration = next(o.duration, List.of(60, 120, 200, 240, 300, 400, 600)));
                 cell(4, "Voice: " + on(o.voice), () -> o.voice = !o.voice);
                 cell(5, "Volume: " + o.volume + "%", () -> o.volume = (o.volume + 10) % 110);
-                cell(6, "Speech speed: " + o.speed, () -> o.speed = o.speed == 3 ? -3 : o.speed + 1);
+                cell(6, "Speech speed: " + (o.autoSpeed?"auto":o.speed), () -> {
+                    if(o.autoSpeed){o.autoSpeed=false; o.speed=-3;}
+                    else if(o.speed==3)o.autoSpeed=true;
+                    else o.speed++;
+                });
+                cell(8, "Celebrations: "+on(o.celebrations), () -> o.celebrations=!o.celebrations);
                 cell(7, "Jokes: " + on(o.jokes), () -> o.jokes = !o.jokes);
             }
             case 3 -> {
                 cell(0,"Voice: "+on(o.voice),()->o.voice=!o.voice);
                 cell(1,"Test voice / Retry",()->{
-                    if(o.voice && !o.quiet && o.volume>0) Antonio.audio("Hola, soy Antonio.",o.speed);
+                    if(o.voice && !o.quiet && o.volume>0) Antonio.audio(TutorialScreen.SAMPLE,VecinoClient.speechSpeed());
                     else Antonio.voiceStatus="Enable voice and volume, turn quiet off";
                 });
                 cell(2,"Codex: "+on(o.codex),()->{

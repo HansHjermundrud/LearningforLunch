@@ -8,7 +8,7 @@ import java.util.*;
 
 final class Vecino {
     static final Gson JSON = new GsonBuilder().setPrettyPrinting().create();
-    record Word(String id, String en, String es, String example, String[] aliases, String item) {}
+    record Word(String id, String en, String es, String example, String englishExample, String[] aliases, String item) {}
     static final Map<String,Word> words = new LinkedHashMap<>(), items = new HashMap<>();
     static Identifier id(String path) { return Identifier.of("vecino",path); }
     static byte[] resource(String path) throws IOException {

@@ -23,6 +23,15 @@ final class GameplayContext {
     private final Set<Item> crafted = new HashSet<>();
     private final ArrayDeque<Item> discoveries = new ArrayDeque<>();
     private boolean baseline;
+    private int[] previousActivities;
+    private final List<Activities.Entry> changes=new ArrayList<>();
+
+    List<Activities.Entry> takeChanges(){
+        if(changes.isEmpty())return List.of();
+        var batch=List.copyOf(changes);
+        changes.clear();
+        return batch;
+    }
 
     Item nextCraft(){ return discoveries.pollFirst(); }
     void clearCrafts(){ discoveries.clear(); }
@@ -33,6 +42,8 @@ final class GameplayContext {
         ready = "";
         crafted.clear();
         discoveries.clear();
+        previousActivities=null;
+        changes.clear();
         baseline=false;
         history.reset();
     }
@@ -54,6 +65,7 @@ final class GameplayContext {
         server.execute(() -> {
             var player = server.getPlayerManager().getPlayer(id);
             int[] totals = new int[values().length];
+            int[] activities=player==null?null:Activities.totals(player.getStatHandler());
             var made = new ArrayList<Item>();
             if (player != null) {
                 var stats = player.getStatHandler();
@@ -84,6 +96,12 @@ final class GameplayContext {
                 sampling = false;
                 if (player != null && client.getServer() == server && client.player != null &&
                         id.equals(client.player.getUuid())) {
+                    if(previousActivities!=null){
+                        var entries=Activities.entries();
+                        for(int i=0;i<activities.length;i++)
+                            if(activities[i]>previousActivities[i])changes.add(entries.get(i));
+                    }
+                    previousActivities=activities;
                     ready = history.sample(now, totals, rain, night);
                     // Existing vanilla statistics establish history when joining a world.
                     for(Item item:made) if(crafted.add(item) && baseline) discoveries.addLast(item);

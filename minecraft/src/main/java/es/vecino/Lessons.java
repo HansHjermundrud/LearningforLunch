@@ -15,12 +15,14 @@ final class Lessons {
             Thread.ofPlatform().daemon().name("Vecino lessons").factory());
     private static final ExecutorService audio = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().daemon().name("Antonio voice").factory());
-    // Only the audio thread touches the speech process. Replacing its ticket also
-    // invalidates older utterances waiting in the executor's queue.
-    private static volatile Object currentSpeech;
+    // Only the audio thread owns the warm voice worker. New lines wait their
+    // turn. Explicit stops invalidate both the active line and pending lines.
+    private static final java.util.concurrent.atomic.AtomicLong generation = new java.util.concurrent.atomic.AtomicLong();
+    private static Process voice;
+    private static BufferedReader voiceReader;
 
     static void stopSpeech() {
-        currentSpeech = null;
+        generation.incrementAndGet();
     }
 
     private static JsonObject cancelledSpeech() {
@@ -30,13 +32,18 @@ final class Lessons {
         return result;
     }
 
-    private static boolean awaitSpeech(Process child, Object ticket) throws InterruptedException, IOException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(75);
-        while (currentSpeech == ticket) {
-            if (child.waitFor(35, TimeUnit.MILLISECONDS)) return currentSpeech == ticket;
-            if (System.nanoTime() >= deadline) throw new IOException("Speech timeout");
+    private static void closeVoice() {
+        if (voice == null) return;
+        try {
+            if (voice.isAlive()) {
+                // The Windows system voice uses a PowerShell subprocess.
+                voice.descendants().toList().reversed().forEach(ProcessHandle::destroyForcibly);
+            }
+        } finally {
+            voice.destroyForcibly();
+            voice=null;
+            voiceReader=null;
         }
-        return false;
     }
 
     private static Path runtime;
@@ -45,9 +52,13 @@ final class Lessons {
                     String lastWord,String lastMode,String lastResult,boolean lastIndependent,String nextMode) {}
     record Reply(boolean ok, int v, UUID id, int rev, String pending, String word, String message,
                  Map<String,Integer> levels, List<String> due, String result, int quality, boolean independent,
-                 String question, String mode, boolean live, boolean clarify,Progress progress) {}
+                 String question, String mode, boolean live, boolean clarify,Progress progress,String teachingLevel,List<String> priorityWords) {
+        Reply {
+            if(priorityWords==null)priorityWords=List.of();
+        }
+    }
     Reply state = new Reply(true,1,null,0,"","","",Map.of(),List.of(),"",0,false,"","",false,false,
-            new Progress(0,0,0,0,0,"","","",false,"name"));
+            new Progress(0,0,0,0,0,"","","",false,"name"),"",List.of());
     boolean busy;
     private final Map<String,Long> exposed=new HashMap<>();
     volatile int calls;
@@ -77,6 +88,8 @@ final class Lessons {
         }
     }
     void close() {
+        stopSpeech();
+        audio.execute(Lessons::closeVoice);
         cancelOpportunity();
         closed=true;
         CompletableFuture.runAsync(this::stopBridge);
@@ -194,70 +207,73 @@ final class Lessons {
     private static void configureVoice(ProcessBuilder builder) {
         var env=builder.environment();
         var python=env.get("VECINO_VOICE_PYTHON");
-        if(python!=null && !python.isBlank()){
-            builder.command().set(0,python);
-            return;
-        }
+        boolean explicit=python!=null && !python.isBlank();
+        if(explicit)builder.command().set(0,python);
         var local=env.get("LOCALAPPDATA");
-        if(File.separatorChar!='\\' || local==null || env.containsKey("VECINO_PIPER_MODEL"))return;
+        if(File.separatorChar!='\\' || local==null || local.isBlank())return;
         var root=Path.of(local,"LearningForLunch","piper");
+        if(!root.isAbsolute())return;
         var executable=root.resolve("Scripts/python.exe");
         var model=root.resolve("es_ES-davefx-medium.onnx");
-        if(root.isAbsolute() && Files.isRegularFile(executable) && Files.isReadable(model)
-                && Files.isReadable(Path.of(model+".json"))){
-            builder.command().set(0,executable.toString());
+        // Resolve missing halves independently. A launcher may set the model
+        // path without putting the dedicated Piper interpreter on PATH.
+        if(!explicit && Files.isRegularFile(executable))builder.command().set(0,executable.toString());
+        if(env.getOrDefault("VECINO_PIPER_MODEL","").isBlank()
+                && (explicit || Files.isRegularFile(executable))
+                && Files.isReadable(model) && Files.isReadable(Path.of(model+".json")))
             env.put("VECINO_PIPER_MODEL",model.toString());
+    }
+
+    private static void startVoice() throws IOException {
+        var dir=unpack();
+        var python=System.getenv().getOrDefault("VECINO_PYTHON",File.separatorChar=='\\'?"python.exe":"python3");
+        var builder=new ProcessBuilder(python,"-I","-B","-X","utf8",
+                dir.resolve("worker/voice.py").toString(),"--serve");
+        configureVoice(builder);
+        voice=builder.directory(dir.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        voiceReader=voice.inputReader(UTF_8);
+    }
+
+    private static JsonObject play(String line,long ticket) {
+        if(ticket!=generation.get())return cancelledSpeech();
+        try {
+            if(voice==null || !voice.isAlive())startVoice();
+            if(ticket!=generation.get())return cancelledSpeech();
+            var out=voice.getOutputStream();
+            out.write(line.getBytes(UTF_8));
+            out.flush();
+            var input=voiceReader;
+            var result=CompletableFuture.supplyAsync(()->{
+                try { return input.readLine(); }
+                catch(IOException e){throw new UncheckedIOException(e);}
+            });
+            long limit=System.nanoTime()+TimeUnit.SECONDS.toNanos(75);
+            while(!result.isDone() && ticket==generation.get()){
+                if(System.nanoTime()>=limit)throw new IOException("Voice timeout");
+                Thread.sleep(30);
+            }
+            if(ticket!=generation.get()){
+                closeVoice();
+                return cancelledSpeech();
+            }
+            var raw=result.join();
+            if(raw==null || raw.length()>4096)throw new IOException("Missing voice reply");
+            return JsonParser.parseString(raw).getAsJsonObject();
+        } catch(Exception error) {
+            closeVoice();
+            if(ticket!=generation.get())return cancelledSpeech();
+            var failed=new JsonObject();
+            failed.addProperty("spoken",false);
+            failed.addProperty("error","Voice stopped. Try Replay.");
+            return failed;
         }
     }
 
     static CompletableFuture<JsonObject> invoke(String module, Object request) {
-        String input=JSON.toJson(request);
-        boolean speech=module.equals("voice") && request instanceof Map<?,?> params && "speak".equals(params.get("action"));
-        Object ticket = speech ? new Object() : null;
-        if (speech) currentSpeech = ticket;
-        return CompletableFuture.supplyAsync(()->{
-            try {
-                if (speech && ticket != currentSpeech) return cancelledSpeech();
-                var dir=unpack();
-                String python=System.getenv().getOrDefault("VECINO_PYTHON",
-                        File.separatorChar=='\\' ? "python.exe":"python3");
-                var builder=new ProcessBuilder(python,"-I","-X","utf8",
-                        dir.resolve("worker/"+module+".py").toString(),
-                        home.resolve("profiles").toString(), dir.resolve("words.json").toString());
-                if(module.equals("voice"))configureVoice(builder);
-                builder.directory(dir.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
-                if (speech && ticket != currentSpeech) return cancelledSpeech();
-                var child=builder.start();
-                try {
-                    try(var out=child.getOutputStream()){ out.write(input.getBytes(UTF_8)); }
-                    var bytes=CompletableFuture.supplyAsync(()->{
-                        try(var in=child.getInputStream()){return in.readNBytes(65537);}
-                        catch(IOException e){throw new UncheckedIOException(e);}
-                    });
-                    if (speech) {
-                        if (!awaitSpeech(child, ticket)) return cancelledSpeech();
-                    } else if (!child.waitFor(module.equals("voice") ? 45 : 85,TimeUnit.SECONDS)) {
-                        throw new IOException();
-                    }
-                    if (child.exitValue()!=0) throw new IOException();
-                    var reply = JsonParser.parseString(new String(bytes.get(2,TimeUnit.SECONDS),UTF_8)).getAsJsonObject();
-                    return speech && ticket != currentSpeech ? cancelledSpeech() : reply;
-                } finally {
-                    if(child.isAlive()) {
-                        // Snapshot first so terminating the Windows voice process
-                        // cannot hide any of its own children during enumeration.
-                        try {
-                            child.descendants().toList().reversed().forEach(ProcessHandle::destroyForcibly);
-                        } finally {
-                            child.destroyForcibly();
-                        }
-                    }
-                }
-            } catch(Exception error) {
-                if (speech && ticket != currentSpeech) return cancelledSpeech();
-                throw new CompletionException(error);
-            }
-        },speech ? audio : queue);
+        if(!"voice".equals(module))throw new IllegalArgumentException("Expected voice");
+        long ticket=generation.get();
+        String line=JSON.toJsonTree(request).toString()+"\n";
+        return CompletableFuture.supplyAsync(()->play(line,ticket),audio);
     }
     CompletableFuture<Reply> request(String action, String word, String answer, int threshold) {
         return request(action,word,answer,threshold,"");

@@ -241,9 +241,9 @@ final class SurvivalCheck {
                 var buttons = c.currentScreen.children().stream().filter(ButtonWidget.class::isInstance)
                         .map(ButtonWidget.class::cast).toList();
                 check(buttons.stream().map(b -> b.getMessage().getString()).sorted().toList()
-                        .equals(List.of("Ask Antonio", "Practice now", "Replay", "Slow")), "Unexpected card controls");
+                        .equals(List.of("Ask Antonio", "Practice now", "Replay last", "Replay phrase", "Slow")), "Unexpected card controls");
                 capture(c, name, "phrase");
-                check(buttons.stream().noneMatch(b -> b.active && List.of("Replay","Slow").contains(b.getMessage().getString())),
+                check(buttons.stream().noneMatch(b -> b.active && List.of("Replay last","Replay phrase","Slow").contains(b.getMessage().getString())),
                         "Muted replay should be disabled");
                 c.getWindow().setScaleFactor(1);
                 c.currentScreen.resize(c, c.getWindow().getScaledWidth(), c.getWindow().getScaledHeight());
