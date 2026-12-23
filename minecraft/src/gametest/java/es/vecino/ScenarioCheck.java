@@ -28,7 +28,7 @@ final class ScenarioCheck {
     private String movingCaption;
     private boolean airborne;
 
-    boolean finished() { return phase == 12; }
+    boolean finished() { return phase == 14; }
 
     private void advance() {
         System.out.println("Offline scenario completed phase " + phase++);
@@ -50,6 +50,7 @@ final class ScenarioCheck {
                 if (c.player.age < 100 || lesson.busy || !c.player.isOnGround() || c.currentScreen != null) return;
                 require(c.interactionManager.getCurrentGameMode() == GameMode.SURVIVAL, "Expected survival");
                 require(!opts.codex && !opts.quiet && !lesson.pending(), "Expected fresh offline profile");
+                require(opts.left,"Default tutor overlaps movement tutorial");
                 require(opts.budget==1000,"Unexpected default budget");
                 opts.codex = true;
                 opts.budget = 0;
@@ -94,6 +95,7 @@ final class ScenarioCheck {
             case 3 -> {
                 if (ticks <= 90) require(remaining == 0 && c.currentScreen == null, "Interrupted recovery");
                 if (ticks < 200 || Antonio.danger(c)) return;
+                require(remaining>0 && caption.contains("piedra"), "Lost caption after danger");
                 require(lesson.state.rev() == revision && !lesson.pending(), "Unexpected grade or question");
                 action = server.submit(() -> {
                     var world = server.getWorld(dimension);
@@ -220,6 +222,26 @@ final class ScenarioCheck {
                 require(action.join(),"Repeat did not change vanilla crafted count");
                 require(lesson.calls==0 && lesson.state.rev()==revision,"Craft used budget or awarded progress");
                 System.out.println("J toggle, grouped first crafts and repeat suppression passed");
+                action=server.submit(()->{
+                    var player=server.getPlayerManager().getPlayer(id);
+                    player.kill();
+                    return true;
+                });
+                advance();
+            }
+            case 12 -> {
+                if(!action.isDone() || c.player.isAlive())return;
+                require(action.join() && remaining==0,"Death interrupted by tutor");
+                c.player.requestRespawn();
+                c.setScreen(null);
+                advance();
+            }
+            case 13 -> {
+                if(!c.player.isAlive() || remaining==0)return;
+                require(pose.equals("tease") && caption.contains("Taxi") && caption.contains("Free taxi"),
+                        "Missing bilingual respawn joke");
+                require(lesson.state.rev()==revision,"Respawn changed progress");
+                System.out.println("Respawn joke passed");
                 advance();
                 c.world.disconnect();
                 c.disconnect();

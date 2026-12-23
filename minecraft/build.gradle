@@ -132,7 +132,6 @@ tasks.named('runClientCheck') {
             if (UUID.fromString(id).toString() != id) throw new GradleException("Invalid test ID")
             def previous = file("build/check-${id}/client-check")
             def world = fileTree(previous).matching { include 'saves/*/level.dat' }.singleFile.parentFile
-            def prefs = fileTree(previous).matching { include 'vecino/settings/*.json' }.singleFile
             if (!(world.name == 'Restart' || world.name.startsWith('Antonio-')))
                 throw new GradleException("Expected disposable survival world")
             project.copy {
@@ -144,7 +143,10 @@ tasks.named('runClientCheck') {
                 from new File(previous, 'vecino/profiles')
                 into file("${clientCheckDir}/vecino/profiles")
             }
-            java.nio.file.Files.copy(prefs.toPath(), file("${clientCheckDir}/previous.json").toPath())
+            project.copy {
+                from new File(previous, 'vecino/settings')
+                into file("${clientCheckDir}/vecino/settings")
+            }
         }
         if (project.hasProperty('compatCheck')) {
             def fixture = file('build/compat-fixture')

@@ -1,7 +1,5 @@
 package es.vecino;
 
-import java.io.IOException;
-import java.nio.file.Files;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.screen.TitleScreen;
@@ -21,13 +19,7 @@ final class RestartCheck {
     void register() {
         ClientPlayConnectionEvents.JOIN.register((handler, sender, client) -> {
             if (step != 1) throw new AssertionError("Unexpected join");
-            try {
-                var settings = Files.createDirectories(Lessons.home.resolve("settings"));
-                Files.copy(client.runDirectory.toPath().resolve("previous.json"),
-                        settings.resolve(client.player.getUuid() + ".json"));
-            } catch (IOException error) {
-                throw new AssertionError("Cannot bind disposable settings", error);
-            }
+            // Use the save's own identifier. A restart must not need any rebinding.
             step++;
         });
     }

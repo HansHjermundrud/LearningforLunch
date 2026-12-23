@@ -26,6 +26,11 @@ final class PhraseCard extends Screen {
                 .dimensions(width/2-130,height/2+53,128,20).build());
         practice=addDrawableChild(ButtonWidget.builder(Text.literal("Practice now"),button->Antonio.practiceNow(target()))
                 .dimensions(width/2+2,height/2+53,128,20).build());
+        if(!Antonio.lastFeedback.isBlank() && !lesson.pending()){
+            addDrawableChild(ButtonWidget.builder(Text.literal("Read feedback"),button->{
+                if(!lesson.pending())client.setScreen(new FeedbackScreen(this,Antonio.lastFeedback));
+            }).dimensions(width/2-65,height/2+84,130,20).build());
+        }
         for(int i=0;i<2;i++){
             int speed=i==0?opts.speed:-3;
             var b=ButtonWidget.builder(Text.literal(i==0?"Replay":"Slow"),

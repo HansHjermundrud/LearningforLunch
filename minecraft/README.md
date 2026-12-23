@@ -14,7 +14,9 @@ Antonio is a client-side Spanish tutor for singleplayer. The development branch 
 
 ## Play
 
-- **J** shows the latest phrase and English translation. Use the arrows to browse recent phrases. Replay and Slow require active speech. J or Escape closes the card.
+Choose your Spanish level when you enter a world for the first time. The tutorial pauses the game and previews the voice. A new save gets its own progress. Backups of the same save keep the same identifier. Earlier player-wide profiles remain separate.
+
+- **J** shows the latest phrase and English translation. Use the arrows to browse recent phrases. Replay and Slow require active speech. Choose Read feedback after grading to pause and revisit the correction. J or Escape closes the card.
 - **R** resumes a pending question or opens ungraded chat with a Review button when due. Answer in Spanish or request a hint. Escape or Later preserves the question. The game keeps running.
 - **K** toggles quiet mode. Remap the controls in Minecraft's Controls menu. The pause menu opens Spanish settings for learning, Antonio, pinned translations, speech and Codex.
 - Chopping wood, placing a torch, opening a chest, eating bread and mining stone can prompt a phrase after a safe moment. Questions wait before testing recall. Assistance counts separately from independent evidence. Labels can progress from English to bilingual to Spanish. Names you gave items stay intact.

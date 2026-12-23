@@ -35,7 +35,7 @@ def check_contents(package):
     expected.update("assets/vecino/textures/tutor/" + pose + ".png" for pose in POSES)
     expected.update("assets/vecino/lang/" + locale + ".json" for locale in ("en_us", "es_es"))
     classes = {"TutorHud", "ActivityHistory", "GameplayContext", "Vecino", "VecinoClient", "Lessons", "PhraseCard", "AnswerScreen", "Options",
-               "SettingsScreen", "Pacing", "ClientNames", "Antonio"} | {"mixin/" + c for c in MIXINS}
+               "SettingsScreen", "TutorialScreen", "FeedbackScreen", "Pacing", "ClientNames", "Antonio"} | {"mixin/" + c for c in MIXINS}
     compiled = {p for p in files if p.startswith("es/vecino/") and p.endswith(".class")}
     assert {p[len("es/vecino/"):-6].split("$")[0] for p in compiled} == classes, compiled
     assert all("es/vecino/" + c + ".class" in compiled for c in classes)

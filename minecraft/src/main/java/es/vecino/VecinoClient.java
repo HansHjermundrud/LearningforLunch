@@ -81,7 +81,8 @@ public final class VecinoClient implements ClientModInitializer {
             Antonio.reset(); opts=null; remaining=0; pacing=new Pacing();
         }
         if(opts==null){
-            opts=Options.load(c.player.getUuid());
+            opts=Options.forWorld(Lessons.home.resolve("settings"),
+                    sessionServer.getSavePath(net.minecraft.util.WorldSavePath.ROOT));
             // Older installs saved the former unbound default. Respect any later rebind or unbind.
             if(!opts.dismissKeyChecked && !opts.saveFailed){
                 if(later.isUnbound() && Arrays.stream(c.options.allKeys).noneMatch(k->k.matchesKey(GLFW.GLFW_KEY_H,0))){
@@ -104,6 +105,11 @@ public final class VecinoClient implements ClientModInitializer {
                 }));
             }
         }
+        if(!opts.tutorialComplete && !opts.saveFailed){
+            if(c.currentScreen==null && c.getOverlay()==null && c.player.isAlive())
+                c.setScreen(new TutorialScreen());
+            return;
+        }
         while(quiet.wasPressed()) toggle();
         while(answer.wasPressed()) if(c.currentScreen==null) Antonio.respond();
         while(later.wasPressed()) Antonio.dismissMessage();
@@ -114,8 +120,10 @@ public final class VecinoClient implements ClientModInitializer {
         }
         // Count visible gameplay ticks only. A menu or hidden HUD pauses the caption.
         boolean interrupt=c.currentScreen!=null || c.options.hudHidden;
-        if(opts.quiet || Antonio.danger(c)) Antonio.dismiss();
-        else if(!interrupt && remaining>0) remaining--;
+        if(Antonio.onLifeTick(c,interrupt)) return;
+        if(opts.quiet) Antonio.dismiss();
+        else if(Antonio.danger(c)) Antonio.suspend();
+        else if(!interrupt && !Antonio.restore() && remaining>0) remaining--;
         if(!opts.voice || opts.volume==0)Lessons.stopSpeech();
         // Continuous mining is safe. Combat and dangerous falls are handled by danger().
         boolean busy=interrupt || c.player.isUsingItem();
@@ -129,9 +137,13 @@ public final class VecinoClient implements ClientModInitializer {
             case EXAMPLE -> {
                 lesson.expose(w.id());
                 if(opts.personality.equals("playful") && opts.jokes && w.id().equals("torch")
-                        && c.player.getMainHandStack().getCount()==1)
+                        && c.player.getMainHandStack().getCount()==1){
                     show("pout","¡La última antorcha! · Your last torch!");
-                else show(opts.personality.equals("playful")?"wink":"talk",w.example());
+                    Antonio.narrate("¡La última antorcha!");
+                }else{
+                    show(opts.personality.equals("playful")?"wink":"talk",w.example());
+                    Antonio.narrate(w.example());
+                }
             }
             default -> {}
         }

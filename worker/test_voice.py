@@ -17,6 +17,15 @@ class VoiceControls(unittest.TestCase):
             self.assertFalse(voice.respond(dict(action=action, line=line))["spoken"])
         speak.assert_not_called()
 
+    @patch.object(voice, "speak", return_value=True)
+    def test_multiline_caption_keeps_model_answer_and_speed(self, speak):
+        result = voice.respond(dict(REQUEST, line="¡Bien!\r\n\nHe cortado madera.", speed=-3))
+        self.assertTrue(result["spoken"])
+        speak.assert_called_once_with("¡Bien! He cortado madera.", 70, -3)
+        for line in ("Hola\n/give", "Hola\nhttps://example.org", "Hola\t", "a\n" * 161):
+            self.assertFalse(voice.respond(dict(REQUEST, line=line))["spoken"])
+        self.assertEqual(speak.call_count, 1)
+
     @patch.object(voice.subprocess, "run")
     def test_windows_voice(self, run):
         with patch.object(voice.sys, "platform", "win32"):
@@ -85,7 +94,7 @@ class SpanishSpeech(unittest.TestCase):
     def test_render_pcm_without_playback(self):
         import wave
         rendered = []
-        for speed in (0, -2):
+        for speed in (0, -1, -3):
             data = voice.spanish_wav(os.environ["VECINO_PIPER_MODEL"], "He cortado madera.", 70, speed)
             with wave.open(io.BytesIO(data)) as wav:
                 self.assertEqual(wav.getnchannels(), 1)
@@ -95,4 +104,4 @@ class SpanishSpeech(unittest.TestCase):
                 self.assertTrue(any(samples))
                 rendered.append(samples)
         self.assertGreater(len(rendered[1]), len(rendered[0]))
-        self.assertNotEqual(*rendered)
+        self.assertGreater(len(rendered[2]), len(rendered[1]))

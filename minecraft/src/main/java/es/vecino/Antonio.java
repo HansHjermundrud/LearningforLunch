@@ -16,7 +16,7 @@ final class Antonio {
     };
     private static final ArrayList<Line> history=new ArrayList<>();
     static String voiceStatus="Voice untested";
-    static String progress="";
+    static String progress="", lastFeedback="";
     private static net.minecraft.client.resource.language.TranslationStorage spanish;
     private static final GameplayContext context=new GameplayContext();
     private static int ticks,safe,askAt,expires,combatUntil,started;
@@ -29,7 +29,48 @@ final class Antonio {
     private static Line queued,practice;
     private static boolean followUp;
     private static String displayed="";
+    private static int suspended, deaths;
+    private static boolean respawning;
+    private static final String[][] comebacks={
+        {"¡Otra vez en casa! ¿Taxi gratis?", "Back home again! Free taxi?"},
+        {"¿Otra siesta? ¡Arriba!", "Another nap? Up you get!"},
+        {"¡Buen viaje! ¿Y tu equipaje?", "Nice trip! Where’s your luggage?"}
+    };
+    static boolean onLifeTick(MinecraftClient c,boolean interrupted){
+        if(!c.player.isAlive()){
+            if(!respawning){
+                respawning=true;
+                dismissMessage();
+                queued=practice=null;
+                displayed="";
+                safe=combatUntil=0;
+            }
+            return true;
+        }
+        if(!respawning || interrupted || danger(c))return false;
+        respawning=false;
+        if(opts.quiet || opts.frequency==0 || !opts.jokes || opts.personality.equals("calm")
+                || opts.saveFailed || remaining>0)return false;
+        var line=comebacks[deaths++ % comebacks.length];
+        show("tease",line[0],line[1]);
+        narrate(line[0]);
+        return true;
+    }
+    static void suspend(){
+        Lessons.stopSpeech();
+        if(remaining<=0)return;
+        suspended=remaining;
+        remaining=0;
+    }
+    static boolean restore(){
+        if(suspended==0)return false;
+        remaining=suspended;
+        suspended=0;
+        return true;
+    }
     static void reset(){
+        suspended=deaths=0;
+        respawning=false;
         context.reset(); inFlight=""; obsolete=false;
         Lessons.stopSpeech();
         ticks=safe=askAt=expires=combatUntil=resumeTicks=0;
@@ -37,7 +78,7 @@ final class Antonio {
         dismissed=false;
         queued=practice=null; followUp=false;
         history.clear();
-        progress=displayed="";
+        lastFeedback=progress=displayed="";
         voiceStatus="Voice untested";
     }
     static String phrase(){return history.isEmpty()?"":history.getFirst().es();}
@@ -84,7 +125,7 @@ final class Antonio {
         return true;
     }
     static void dismiss(){
-        remaining=resumeTicks=0;
+        suspended=remaining=resumeTicks=0;
         dismissed=true;
         Lessons.stopSpeech();
     }
@@ -147,7 +188,7 @@ final class Antonio {
     static void focus(){
         var c=MinecraftClient.getInstance();
         if(danger(c) || lesson.busy)return;
-        remaining=0;
+        suspended=remaining=0;
         resumeTicks=0;
         c.setScreen(new AnswerScreen());
     }
@@ -313,15 +354,23 @@ final class Antonio {
                     practice=new Line("practice",before,entry.es(),entry.en());
                     followUp=true;
                     // After a correction, let the revealed answer age out of the help window.
-                    askAt=ticks+(active.recent(before)?600:140);
+                    askAt=ticks+Math.max(active.recent(before)?600:0,opts.duration+100);
                 }
             }
             if(c.currentScreen instanceof AnswerScreen)c.setScreen(null);
-            if(!active.pending() && !reply.message().isBlank() && !opts.quiet && !danger(c) && c.currentScreen==null){
+            if(!active.pending() && !reply.message().isBlank()){
                 String footer=reply.result().isBlank()?"":progress;
                 if(practice!=null && followUp)footer+=" · Next: "+skill(reply.progress().nextMode());
-                show(reply.result().equals("pass")?(reply.independent()?"yes":"hint"):"explain",reply.message(),footer);
-                narrate(reply.message());
+                String message=reply.message();
+                var model=Vecino.words.get(before);
+                if(model!=null && !reply.result().isBlank()){
+                    remember(new Line("practice",before,model.example(),model.en()));
+                    if(!message.contains(model.example()))message+="\n"+model.example();
+                }
+                if(!reply.result().isBlank())lastFeedback=message;
+                if(opts.quiet || danger(c) || c.currentScreen!=null)return;
+                show(reply.result().equals("pass")?(reply.independent()?"yes":"hint"):"explain",message,footer);
+                narrate(message);
             }
         }));
     }
@@ -330,7 +379,7 @@ final class Antonio {
         lesson.expose(line.word());
         if(opts.voice && !opts.quiet && opts.volume>0) audio(line.es(),speed);
     }
-    private static void narrate(String text){
+    static void narrate(String text){
         // Speak only the visible tutor line. Hearing a recall prompt never reveals its answer.
         if(opts.voice && !opts.quiet && opts.volume>0 && !text.isBlank())audio(text,opts.speed);
     }

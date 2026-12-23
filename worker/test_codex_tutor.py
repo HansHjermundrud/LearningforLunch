@@ -51,6 +51,19 @@ class CodexTutor(unittest.TestCase):
         for secret in (b"madera", b"private response"):
             self.assertNotIn(secret, kwargs["input"])
 
+    def test_scaffolding_changes_without_moving_the_goal(self, run):
+        for level, phrase in [("guided", b"indirect clue"), ("stretch", b"test transfer")]:
+            run.return_value.stdout = event(QUESTION)
+            state = dict(support=level, difficulty="steady")
+            self.assertTrue(tutor.generate("wood", "wood", "log", "name", "normal",
+                                           [], ["madera"], time.time()*1000+60000, state=state))
+            self.assertIn(phrase, run.call_args.kwargs["input"])
+            run.return_value.stdout = event(dict(verdict="pass", assistance="none",
+                                                  misconception="none", feedback="Bien."))
+            self.assertTrue(tutor.evaluate("wood", "name", QUESTION["prompt"], "madera",
+                                           time.time()*1000+60000, transport=tutor.request, state=state))
+            self.assertIn(phrase, run.call_args.kwargs["input"])
+
     def test_reject_invalid(self, run):
         for change in (dict(target="stone"), dict(hint="MADERA."), dict(hint="Madéra"), dict(reason="other"),
                        dict(mode="request"), dict(prompt="/give wood?"), dict(extra="cmd"),

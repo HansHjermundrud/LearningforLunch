@@ -78,8 +78,53 @@ def levels(attempts, threshold):
     return result
 
 
-def next_skill(history):
+def one_typo(left, right):
+    """One edit or swapped neighbours in a substantial word, including its first letter."""
+    if min(len(left), len(right)) < 4 or abs(len(left) - len(right)) > 1:
+        return False
+    if len(left) > len(right):
+        left, right = right, left
+    i = next((i for i, (a, b) in enumerate(zip(left, right)) if a != b), len(left))
+    if len(left) < len(right):
+        return left[i:] == right[i+1:]
+    return i < len(left) and (left[i+1:] == right[i+1:] or
+                              left[i:i+2][::-1] + left[i+2:] == right[i:])
+
+
+def beginner_match(noun, valid, words):
+    # Avoid turning a different item (e.g. pala vs palo) into a typo.
+    def bare(value):
+        return re.sub(r"^(?:el|la|un|una|los|las) ", "", unstressed(value))
+
+    value = bare(noun)
+    targets = {bare(form) for form in valid}
+    if value in targets:
+        return True
+    if not value.isalpha() or not any(one_typo(value, form) for form in targets):
+        return False
+    return not any(other not in targets and (other == value or one_typo(value, other))
+                   for word in words.values() for form in [word["es"], *word.get("aliases", [])]
+                   for other in [bare(form)])
+
+
+def support_for(attempts, key, difficulty):
+    """Use durable evidence across visits, without overwriting the chosen preset."""
+    def independent_win(attempt):
+        return attempt["result"] == "pass" and attempt["independent"]
+
+    recent = attempts[-3:]
+    latest = next((a for a in reversed(attempts) if a["node"] == key), None)
+    wins = sum(independent_win(a) for a in recent)
+    if (latest and not independent_win(latest)) or len(recent) - wins >= 2:
+        return "guided"
+    if wins == 3:
+        return "stretch"
+    return "guided" if difficulty == "gentle" else "standard"
+
+
+def next_skill(history, difficulty="steady"):
     latest = {}
+    wins = {}
     for attempt in history:
         skill = attempt["check"]
         # Extra guided practice doesn't undo an independent success before review.
@@ -87,14 +132,22 @@ def next_skill(history):
                 and latest.get(skill, {}).get("independent") and latest[skill]["result"] == "pass"):
             continue
         latest[skill] = attempt
+        if attempt["result"] == "pass" and attempt["independent"]:
+            wins[skill] = wins.get(skill, 0) + 1
+        else:
+            wins[skill] = 0
     for skill in ("name", "request", "explain"):
         last = latest.get(skill)
         if not last or last["result"] != "pass" or not last["independent"]:
             return skill
+        # A second successful retrieval can confirm meaning without requiring perfect spelling.
+        repeat = last.get("quality", 5) < 5 or (difficulty == "gentle" and skill != "explain")
+        if repeat and wins[skill] < 2:
+            return skill
     return "review"
 
 
-def progress(attempts, session):
+def progress(attempts, session, difficulty="steady"):
     """Project the engine's durable evidence without maintaining a second score."""
     last = attempts[-1] if attempts else {}
     key = last.get("node", "")
@@ -105,7 +158,7 @@ def progress(attempts, session):
                 visit=sum(a.get("note") == session for a in attempts),
                 lastWord=key, lastMode=last.get("check", ""), lastResult=last.get("result", ""),
                 lastIndependent=bool(last.get("independent")),
-                nextMode=next_skill(a for a in attempts if a["node"] == key))
+                nextMode=next_skill((a for a in attempts if a["node"] == key), difficulty))
 
 
 def prepare(folder):
@@ -171,6 +224,9 @@ class Lesson:
             require(self.data["active_topic"] == self.data["selected_topic"] == "spain")
         self.pending = self.data["pending"] if self.data["stage"] in ("question", "assessment") else None
         self.attempts = (self.data["topic"] or {}).get("attempts", [])
+        # Keep the engine's review priority, independent of card creation order.
+        by_id = {card["id"]: card for card in self.data["cards"]}
+        self.due = [by_id[i] for i in self.data["due"]["selected"] if i in by_id]
 
     def write(self, args, data=None):
         self.call(kind="command", module="state", args=args, stdin=data,
@@ -181,15 +237,14 @@ class Lesson:
         # Keep raw answers, profile IDs, dates and session tokens local.
         fields = ("result", "independent", "misconception", "kind", "check")
         history = [a for a in self.attempts if a["node"] == key]
-        selected = self.data["due"]["selected"]
-        due = any(c["node"] == key and c["id"] in selected for c in self.data["cards"])
+        due = any(c["node"] == key for c in self.due)
         recent = [a for a in self.attempts[-16:] if a["node"] in self.words]
         return dict(history=[{k: a.get(k) for k in fields} for a in history[-5:]],
+                    difficulty=self.difficulty, support=support_for(self.attempts, key, self.difficulty),
                     due=due, assisted=bool(assisted),
                     this_session=[a["node"] for a in recent if a.get("note") == self.session][-5:],
                     previous=[a["node"] for a in recent if a.get("note") != self.session][-5:],
-                    review=[c["node"] for c in self.data["cards"]
-                            if c["id"] in selected and c["node"] in self.words][:5],
+                    review=[c["node"] for c in self.due if c["node"] in self.words][:5],
                     weaknesses=[a["node"] for a in recent if a["result"] != "pass"][-4:])
 
     def ask(self, req):
@@ -201,24 +256,22 @@ class Lesson:
             require(req["rev"] == self.initial_rev)
         word = self.words[key]
         history = [a for a in self.attempts if a["node"] == key]
-        difficulty = req.get("difficulty", "steady")
-        require(difficulty in ("gentle", "steady", "normal", "challenge"))
+        difficulty = self.difficulty
         cards = {c["check"]: c for c in self.data["cards"] if c["node"] == key}
-        due = [c for c in cards.values() if c["id"] in self.data["due"]["selected"]]
+        due = [c for c in self.due if c["node"] == key]
         mode = "name"
         if due:
-            mode = min(due, key=lambda c: c["due"])["check"].split("/")[-1]
+            mode = due[0]["check"].split("/")[-1]
             require(mode in ("name", "request", "explain"))
         elif ambient and self.transport is not None and req.get("live") is True:
             # An independent demonstration unlocks the next production task.
             # A failure or assisted answer keeps the current objective open.
-            mode = next_skill(history)
+            mode = next_skill(history, difficulty)
             if mode == "review":
                 if req["fact"] != "practice":
                     return
                 mode = "request"
-        elif (ambient and history and history[-1]["result"] == "pass" and history[-1]["independent"]
-              and difficulty != "gentle"):
+        elif ambient and next_skill(history, difficulty) != "name":
             mode = "request"
         if mode == "explain" and not req.get("canExplain", True):
             return
@@ -260,6 +313,13 @@ class Lesson:
                 pass
         if mode == "explain" and not live:
             return
+        support = support_for(self.attempts, key, difficulty)
+        if support == "guided" and mode == "name":
+            prompt += " Just the Spanish name is enough."
+        elif support == "guided" and mode == "request":
+            prompt += " A short request is fine."
+        elif support == "stretch" and not live and mode == "name":
+            prompt = f"¿Cómo se dice “{word['en']}” en español?"
         required = [word["es"]] + ([mode] if mode != "name" else [])
         # The immutable inline check carries the exact prompt, accepted forms,
         # skill and provenance across restarts, even after a word bank update.
@@ -274,6 +334,20 @@ class Lesson:
         rubric = pending["key"]
         word = self.words[pending["node"]]
         mode = pending["check"]
+        gentle = (self.difficulty == "gentle" or
+                  support_for(self.attempts, pending["node"], self.difficulty) == "guided")
+        valid = {normalize(v) for v in [rubric["answer"], *rubric.get("accepted", word.get("aliases", []))]}
+        value = normalize(text)
+        plain = value.removesuffix(" por favor").rstrip(",")
+        request = re.fullmatch(r"(?:me das|me pasas|me puedes dar|puedes darme|dame|pásame|pasame|quiero|necesito|quisiera) (.+)", plain)
+        noun = request[1] if request else plain
+        if mode == "name" and not request:
+            noun = re.sub(r"^(?:es|se dice|tengo|he puesto) ", "", noun)
+        matched = gentle and mode in ("name", "request") and beginner_match(noun, valid, self.words)
+        if matched:
+            if mode == "request" and not request:
+                return self.guide(pending, "Right word! Ask for it with ¿Me das …?")
+            self.minor_slip = noun not in valid
         if self.transport is not None and req.get("live") is True:
             review = provider("evaluate", word["en"], mode, pending["question"], text, self.deadline,
                               transport=self.transport,
@@ -281,30 +355,34 @@ class Lesson:
             if not review:
                 return None, "Assessment unavailable. Please retry.", False
             verdict = review["verdict"]
+            if matched and verdict in ("fail", "partial"):
+                # The noun is clear. Model its spelling without penalising an early slip.
+                return "pass", "", True
             if verdict == "clarify":
                 if (review.get("assistance") == "hint" and not pending["assistance"]
                         and self.data["stage"] == "question"):
                     self.write(["hint", "--level", "nudge"])
                 return None, review["feedback"], True
             require(verdict in ("pass", "partial", "fail"))
+            if gentle and verdict != "pass" and not pending["assistance"]:
+                return self.guide(pending, review["feedback"], True)
             self.feedback = review["feedback"]
             tag = review.get("misconception", "")
+            if tag in ("grammar", "spelling", "register", "word_order"):
+                self.minor_slip = True
             return verdict, "" if tag == "none" else tag, True
         if mode == "explain":
             return None, "Reconnect to assess your explanation.", False
-        valid = {normalize(v) for v in [rubric["answer"], *rubric.get("accepted", word.get("aliases", []))]}
-        value = normalize(text)
-        plain = value.removesuffix(" por favor").rstrip(",")
-        request = re.fullmatch(r"(?:me das|me pasas|me puedes dar|puedes darme|dame|pásame|quiero|necesito|quisiera) (.+)", plain)
-        noun = request[1] if request else plain
-        if mode == "name" and not request:
-            noun = re.sub(r"^(?:es|se dice|tengo|he puesto) ", "", noun)
+        if matched:
+            return "pass", "", False
         if noun in valid:
             if mode == "request" and not request:
                 return None, "Use the word in a request to a friend.", False
             return "pass", "", False
         if unstressed(noun) in map(unstressed, valid):
             return None, "Check the accent and try again.", False
+        if gentle and not pending["assistance"]:
+            return self.guide(pending, "Let's try together. " + pending["hints"][0])
         if pending["node"] in ("wood", "stone") and noun in ("madera", "la madera", "piedra", "la piedra"):
             return "fail", "wood-stone", False
         if any(noun in map(normalize, [w["es"], *w.get("aliases", [])]) for w in self.words.values()):
@@ -318,12 +396,20 @@ class Lesson:
                 pass
         return None, "Could you rephrase that? No grade yet.", False
 
+    def guide(self, pending, message, live=False):
+        if not pending["assistance"] and self.data["stage"] == "question":
+            self.write(["hint", "--level", "nudge"])
+        return None, message, live
+
     def handle(self, req):
         self.session = req["session"]
+        self.difficulty = req.get("difficulty", "steady")
+        require(self.difficulty in ("gentle", "steady", "normal", "challenge"))
         action = req["action"]
         message, attempt = "", {}
         p = self.pending
         self.feedback = ""
+        self.minor_slip = False
         clarify = assessed = False
         if action in ("ask", "opportunity") and not p:
             self.ask(req)
@@ -358,28 +444,28 @@ class Lesson:
                         if self.data["stage"] == "question":
                             self.write(["answer", "--", text])
                             require(self.pending and self.pending["id"] == p["id"])
+                        quality = {"pass": 4 if self.minor_slip else 5, "partial": 2, "fail": 1, "unknown": 0}
                         self.write(["record"], dict(op="spanish-" + p["id"], misconception=reason,
-                                   result=result, quality={"pass": 5, "partial": 2}.get(result, 1),
+                                   result=result, quality=quality[result],
                                    note=req["session"], promote=True, practice_history_only=True))
                         attempt = next(a for a in self.attempts if a["pending"] == p["id"])
             if attempt and not self.pending:
                 word = self.words[attempt["node"]]
-                message = ("Correct! " if attempt["result"] == "pass" else "Try again later. ")
+                message = ("¡Bien! " if attempt["result"] == "pass" else "Let's practise this one. ")
                 message += word["es"] + " — " + word["example"]
                 if attempt.get("misconception") == "wood-stone":
                     message = "Piedra is stone. Madera is wood. " + word["example"]
         if self.feedback:
             message = self.feedback
         p = self.pending or {}
-        due = set(self.data["due"]["selected"])
         return dict(ok=True, rev=self.data["rev"], pending=p.get("id", ""),
-                    progress=progress(self.attempts, self.session),
+                    progress=progress(self.attempts, self.session, self.difficulty),
                     question=p.get("question", ""), mode=p.get("check", ""), choices=[],
                     live=assessed if action == "answer" else bool(p.get("key", {}).get("live")),
                     clarify=clarify,
                     word=p.get("node", ""), message=message or p.get("question", ""),
                     levels=levels(self.attempts, req.get("threshold", 2)),
-                    due=list(dict.fromkeys(c["node"] for c in self.data["cards"] if c["id"] in due)),
+                    due=list(dict.fromkeys(c["node"] for c in self.due)),
                     result=attempt.get("result", ""), quality=attempt.get("quality", 0),
                     independent=attempt.get("independent", False))
 

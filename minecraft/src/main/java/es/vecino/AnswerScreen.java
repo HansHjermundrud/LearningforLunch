@@ -12,6 +12,7 @@ final class AnswerScreen extends Screen {
     private final Lessons active=lesson;
     private final boolean chat=!active.pending();
     private TextFieldWidget input;
+    private ButtonWidget replay;
     String feedback="";
     private String submitted="";
     private String replySource="";
@@ -28,23 +29,32 @@ final class AnswerScreen extends Screen {
         input.setMaxLength(120);input.setText(draft);
         addDrawableChild(input);setInitialFocus(input);
         addDrawableChild(ButtonWidget.builder(Text.literal(chat?"Ask":"Answer"),b->submit())
-            .dimensions(x,y+25,59,20).build());
+            .dimensions(x,y+25,48,20).build());
         if(chat && !active.state.due().isEmpty())
             addDrawableChild(ButtonWidget.builder(Text.literal("Review"),b->{
                 if(active.busy)return;
                 close();
                 Antonio.send("ask",active.state.due().getFirst(),"");
-            }).dimensions(x+63,y+25,55,20).build());
+            }).dimensions(x+51,y+25,42,20).build());
         if(!chat && opts.hints)addDrawableChild(ButtonWidget.builder(Text.literal("Hint"),b->Antonio.send("hint","",""))
-            .dimensions(x+63,y+25,55,20).build());
+            .dimensions(x+51,y+25,42,20).build());
+        replay=addDrawableChild(ButtonWidget.builder(Text.literal("Replay"),button->{
+            if(canReplay())Antonio.audio(feedback.isBlank()?Antonio.question():feedback,opts.speed);
+            setFocused(input);
+        }).dimensions(x+96,y+25,43,20).build());
+        replay.active=canReplay();
         addDrawableChild(ButtonWidget.builder(portraitLabel(),button->{
             opts.hidePortrait=!opts.hidePortrait;
             opts.save();
             button.setMessage(portraitLabel());
             setFocused(input);
-        }).dimensions(x+122,y+25,80,20).build());
+        }).dimensions(x+142,y+25,75,20).build());
         addDrawableChild(ButtonWidget.builder(Text.literal("Later"),b->close())
-            .dimensions(x+206,y+25,54,20).build());
+            .dimensions(x+220,y+25,40,20).build());
+    }
+    private boolean canReplay(){
+        return active==lesson && !active.busy && opts.voice && !opts.quiet && opts.volume>0
+            && (!chat || !feedback.isBlank());
     }
     private int centerY(){
         // Reserve the top tutorial row and keep health and hunger visible below the buttons.
@@ -78,7 +88,8 @@ final class AnswerScreen extends Screen {
         setFocused(input);
     }
     @Override public void tick(){
-        if(Antonio.danger(client) || active!=lesson || chat==active.pending())close();
+        if(Antonio.danger(client) || active!=lesson || chat==active.pending()){close();return;}
+        replay.active=canReplay();
     }
     @Override public boolean keyPressed(int key,int scan,int mods){
         if(key==GLFW.GLFW_KEY_ENTER && getFocused()==input){submit();return true;}

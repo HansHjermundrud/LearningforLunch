@@ -74,8 +74,9 @@ def spanish_wav(model, line, volume, speed):
     options.intra_op_num_threads = 2
     session = ort.InferenceSession(str(path), sess_options=options, providers=["CPUExecutionProvider"])
     voice = PiperVoice(session=session, config=PiperConfig.from_dict(config))
-    settings = SynthesisConfig(length_scale=1.04 - speed * 0.09, volume=volume / 100,
-                               sentence_silence=0.16)
+    # Give beginners extra space between sentences as well as slower syllables.
+    settings = SynthesisConfig(length_scale=1.08 - speed * 0.13, volume=volume / 100,
+                               sentence_silence=0.25 + max(0, -speed) * 0.13)
     # Disable inline phoneme directives in untrusted text.
     plain = line.replace("[", " ").replace("]", " ").strip()
     if not plain:
@@ -100,7 +101,7 @@ def speak(line, volume, speed):
             winsound.PlaySound(audio, winsound.SND_MEMORY | winsound.SND_NODEFAULT)
             return True
         if shutil.which("aplay"):
-            return subprocess.run(["aplay", "-q"], input=audio, timeout=40).returncode == 0
+            return subprocess.run(["aplay", "-q"], input=audio, timeout=65).returncode == 0
         return False
     env = {k: v for k, v in os.environ.items() if not k.startswith("VECINO_")}
     text = line
@@ -114,7 +115,7 @@ def speak(line, volume, speed):
         return False
     try:
         result = subprocess.run(args, input=text.encode(), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                timeout=10, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                                timeout=65, env=env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if result.returncode == 0 and (sys.platform != "win32" or result.stdout.strip() == b"es-ES"):
             return True
     except (OSError, subprocess.TimeoutExpired):
@@ -127,7 +128,13 @@ def respond(request):
     if request.get("action") not in ("speak", "probe"):
         return result
     line = "Hola, soy Antonio. ¿Me oyes bien?" if request["action"] == "probe" else request.get("line")
-    if safe_line(line, 320):
+    # Captions may contain explicit line breaks. Validate each line so joining
+    # them cannot disguise a slash command, control character or oversized text.
+    if isinstance(line, str) and 0 < len(line) <= 320:
+        parts = [part for part in line.replace("\r\n", "\n").split("\n") if part.strip(" ")]
+        if not parts or not all(safe_line(part, 320) for part in parts):
+            return result
+        line = " ".join(part.strip() for part in parts)
         try:
             if os.environ.get("VECINO_RENDER_ONLY") == "1":
                 audio = spanish_wav(os.environ.get("VECINO_PIPER_MODEL", ""), line,

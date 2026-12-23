@@ -11,20 +11,43 @@ final class Options {
     UUID profile = UUID.randomUUID();
     boolean codex, assessment;
     int budget=1000;
-    boolean quiet, left, voice, hidePortrait;
-    boolean dismissKeyChecked;
+    // Vanilla movement and recipe notifications occupy the right side.
+    boolean quiet, left = true, voice, hidePortrait;
+    boolean dismissKeyChecked, tutorialComplete;
     boolean hints = true, history = true, jokes = true;
-    int size = 72, duration = 240, frequency = 1800, reviewPace = 12000;
+    int size = 72, duration = 300, frequency = 1800, reviewPace = 12000;
     int threshold = 2, volume = 70, speed;
     String language = "auto", personality = "friendly", difficulty = "steady";
     Set<String> pins = new HashSet<>();
 
-    static Options load(UUID playerId) {
-        return load(Lessons.home.resolve("settings"), playerId);
+    // Offline launchers can change the player's UUID at every start. Keep only
+    // a random identifier in the save. Online preferences stay on this device.
+    static UUID worldId(Path save) throws IOException {
+        Path marker = save.resolve("vecino-world-id.txt");
+        if (Files.notExists(marker, LinkOption.NOFOLLOW_LINKS))
+            Files.writeString(marker, UUID.randomUUID().toString(), StandardOpenOption.CREATE_NEW);
+        if (!Files.isRegularFile(marker, LinkOption.NOFOLLOW_LINKS) || Files.size(marker) != 36)
+            throw new IOException("Invalid Antonio world identifier");
+        return UUID.fromString(Files.readString(marker));
     }
 
-    static Options load(Path directory, UUID playerId) {
-        Path path = directory.resolve(playerId + ".json");
+    static Options forWorld(Path directory, Path save) {
+        try {
+            // Keep legacy player UUID files out of the world lookup namespace.
+            return load(directory.resolve("worlds"), worldId(save));
+        } catch (IOException | RuntimeException error) {
+            return unavailable();
+        }
+    }
+
+    private static Options unavailable() {
+        Options options = new Options();
+        options.readOnly = options.saveFailed = options.quiet = true;
+        return options;
+    }
+
+    static Options load(Path directory, UUID worldId) {
+        Path path = directory.resolve(worldId + ".json");
         Options options = new Options();
         try {
             if (Files.notExists(path)) {
@@ -53,8 +76,7 @@ final class Options {
             return saved;
         } catch (IOException | RuntimeException error) {
             // Leave damaged settings and their original profile pointer available for recovery.
-            options.readOnly = options.saveFailed = options.quiet = true;
-            return options;
+            return unavailable();
         }
     }
 
@@ -81,6 +103,8 @@ final class Options {
 
     void preset(String name) {
         difficulty = name;
+        speed = switch (name) { case "gentle" -> -3; case "challenge" -> 0; default -> -1; };
+        duration = name.equals("gentle") ? 400 : 300;
         hints = !name.equals("challenge");
         threshold = switch (name) { case "gentle" -> 3; case "challenge" -> 1; default -> 2; };
         frequency = switch (name) { case "gentle" -> 3600; case "challenge" -> 1200; default -> 1800; };

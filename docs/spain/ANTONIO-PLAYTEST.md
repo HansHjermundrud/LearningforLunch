@@ -6,9 +6,24 @@
 2. Put only the supplied vecino JAR in that instance's mods directory alongside Fabric API. Remove older copies of the mod from this test instance. Never put the ZIP or Python scripts in mods. Keep the artwork private.
 3. Install Python 3.12 and the native Codex CLI. The tested Windows CLI version was 0.179.0. Sign in with an eligible ChatGPT account using `codex login` if needed. Check with `codex login status`. No API key is required. See [authentication](https://developers.openai.com/codex/auth/).
 4. Restart the launcher after changing PATH. If the launcher cannot find either program, set VECINO_PYTHON and VECINO_CODEX to absolute executable paths before launching. Use codex.exe on Windows. Batch wrappers are rejected.
-5. Enter the world. Open Escape → Spanish settings → Speech & Codex. Enable Codex for online questions and **Send free text** for live semantic grading and chat. Test connection uses one request. Choose a budget, then Done. The preferences persist. No terminal is needed during play.
+5. Enter the world. Antonio pauses the game while you choose your Spanish level. Listen to the sample, try **Replay voice** or **Back**, then choose **Start playing**. Escape on the first page picks Beginner. Each new world starts with its own tutorial and progress.
+6. For optional online questions, open Escape → Spanish settings → Speech & Codex. Enable Codex for online questions and **Send free text** for live semantic grading and chat. Test connection uses one request. Choose a budget, then Done. These preferences persist for this world. No terminal is needed during play.
+
+## How the lessons adapt
+
+The level you choose sets a starting pace. Antonio checks saved attempts across visits to this world. Help on the current word or difficulty on two of your last three attempts brings back simpler prompts. Three independent successes invite a new situation. Your chosen speech speed stays under your control.
+
+Beginner accepts clear minor spelling and article slips. A different item still counts as a mix-up. You can try again with a clue, and the engine records any help. Two independent successes confirm naming and making a request at Beginner. At other levels a minor slip also calls for another independent attempt. Review priority follows the Learning for Lunch schedule. Free-form explanations require live grading.
 
 ## Play
+
+| Spanish level | Speech | Reading time | Time between activity prompts | Learning preset |
+| --- | --- | --- | --- | --- |
+| Beginner | Very slow | 20 seconds | 3 minutes | Gentle, bilingual labels and hints |
+| Intermediate | Slower | 15 seconds | 90 seconds | Steady, adaptive labels and hints |
+| Advanced | Natural | 15 seconds | 1 minute | Challenge, adaptive labels |
+
+Change presets under **Learning** or adjust speech speed separately under **Antonio**. The **Replay** button next to the answer box repeats the current question or feedback. After a respawn, Antonio may tease you once you're safe. Turn **Jokes** off or choose **Calm** to skip the teasing.
 
 Antonio reads questions, hints, feedback, chat replies and first-craft vocabulary through local speech. Use **Speech & Codex → Test voice** and check Voice, Volume and Quiet. Playback uses the system sound output independently of Minecraft's master volume. H dismisses the caption and stops the current speech. Quiet mode, danger and leaving a world also cancel speech.
 
@@ -27,21 +42,25 @@ Set VECINO_VOICE_PYTHON to the full path of that environment's Scripts\python.ex
 
 Chop a tree after joining. When Antonio asks, press **R**, type a reply and press Enter. Try a word or a complete sentence. Ask why, request a translation, or use Hint. Escape dismisses the answer screen without grading. R resumes it. With no pending task, R opens **Ask Antonio · Ungraded**. Chat can help with a translation like “madera = wood” without awarding credit.
 
+**J → Read feedback** pauses singleplayer so you can reread or replay the last graded response from this visit. The button stays hidden while a question is open. Press Back to return to your phrases.
+
 **J** opens progress and stays open until you press J again, dismiss it, or select an action. Choose **Practice now** to earn credit or **Resume question** to continue. The panel shows attempts this visit, reviews due, distinct words tried, correct answers with and without help, and your last saved result. The three segments for the last word track naming it, asking for it and explaining its use. A guided success counts separately. Use the arrow keys to browse recent phrases. **K** toggles quiet mode. Rebind controls under De guiri a vecino.
 
 **H** dismisses the current HUD message. It keeps an unanswered exercise available through R. If H was already taken, bind Dismiss Antonio in Controls. Use **Hide Antonio** on the response screen to hide his portrait there and on the HUD. Messages still appear. **Show Antonio** restores the portrait.
 
-**Learning → Tutor pace** sets the minimum interval between ordinary new activity prompts. Choose off, 30 seconds, 1 minute, 90 seconds, 3, 5 or 10 minutes. The new default is 90 seconds. A relevant action is still required. A recent action in the last few seconds of the cooldown can trigger a prompt once it ends. Reviews, replies and first crafts have separate timing. First crafts are grouped when several are waiting, with up to three translations per message. An open question takes priority.
+**Learning → Tutor pace** sets the minimum interval between ordinary new activity prompts. Choose off, 30 seconds, 1 minute, 90 seconds, 3, 5 or 10 minutes. A relevant action is still required. A recent action in the last few seconds of the cooldown can trigger a prompt once it ends. Reviews, replies and first crafts have separate timing. First crafts are grouped when several are waiting, with up to three translations per message. An open question takes priority.
 
-**Antonio → Duration** sets the reading timer, from 3 to 30 seconds. New profiles start at 12 seconds. The line at the bottom shrinks as time passes. Running, jumping and mining keep the message visible. Menus and hiding the HUD pause the timer. When a question fades, a quiet Resume reminder lasts up to 30 more seconds. R still works afterwards. If you move on to a different activity, Antonio can give a brief local example without replacing your open exercise.
+**Antonio → Duration** sets the reading timer, from 3 to 30 seconds. The line at the bottom shrinks as time passes. Running, jumping and mining keep the message visible. Menus and hiding the HUD pause the timer. Danger temporarily hides the caption, which resumes when you're safe. When a question fades, a quiet Resume reminder lasts up to 30 more seconds. R still works afterwards. If you move on to a different activity, Antonio can give a brief local example without replacing your open exercise.
 
-When feedback shows **[R] Next**, press R to get the follow-up early or keep playing. Normally generation starts after the feedback finishes and at least seven seconds have elapsed. After a correction or hint, allow about 30 seconds for the help window. Actual response time varies. Antonio waits during danger.
+When feedback shows **[R] Next**, press R to get the follow-up early or keep playing. Antonio normally allows five extra seconds beyond the reading timer before the next follow-up. After a correction or hint, allow at least 30 seconds for the help window. Actual response time varies. Antonio waits during danger.
 
 The default local limit is 1,000 calls per visit. Existing settings persist. Change **Call limit** in Speech & Codex, where you can check connection status, usage and latency. Live questions and free-text sending are opt-in. Leave two calls for a new question and its assessment. Subscription limits still apply and may be reached much sooner. Offline questions are labeled. An unavailable semantic assessment may need a retry. Offline practice accepts a limited set of forms.
 
 ## Privacy and profile linking
 
-The game stores settings in vecino/settings and LFL records in vecino/profiles under the instance directory. Back up the entire vecino directory before moving an installation. The UUID in the player's settings identifies the matching Minecraft profile. Never share profiles, settings or credentials.
+Each single-player save has a random ID in `vecino-world-id.txt`. It points to `vecino/settings/worlds/<ID>.json` under the instance directory. The profile UUID there identifies the LFL records in `vecino/profiles`. A renamed save or backup with the same ID resumes the same lessons, including any unanswered question. A newly generated world starts fresh even if you reuse the name and seed. Earlier player-wide settings and records stay on disk. The first visit with this version starts a separate profile for each existing world.
+
+Back up both `saves` and `vecino` while Minecraft is closed. Never share profiles, settings or credentials.
 
 For an optional read-only link, close Minecraft. From the extracted package directory run the following once with both actual folder paths. The first points to an existing Minecraft learner UUID directory. The second points to an LFL project root that contains state/state.json.
 

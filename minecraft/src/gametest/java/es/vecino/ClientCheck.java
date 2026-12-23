@@ -53,6 +53,11 @@ public final class ClientCheck implements ClientModInitializer {
                 }
             return;
         }
+        if (c.currentScreen instanceof TutorialScreen screen) {
+            if(Boolean.getBoolean("vecino.restartCheck"))throw new AssertionError("Repeated tutorial");
+            TutorialCheck.accept(screen);
+            return;
+        }
         if (c.currentScreen instanceof GameMenuScreen pause) pause.close();
         if (Boolean.getBoolean("vecino.restartCheck")) {
             restart.tick(c);

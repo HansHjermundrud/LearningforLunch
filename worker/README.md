@@ -2,11 +2,13 @@
 
 The persistent entry point is `bridge.py`. It accepts compact JSON lines, binds to a single profile and visit, and uses one lesson worker while the reader handles cancellations. The [playtest guide](../docs/spain/ANTONIO-PLAYTEST.md) covers authentication, request limits and read-only profile links.
 
-The game uses Python 3.12 and one private profile per learner. The worker reads a bounded JSON request from standard input, uses the shared Learning for Lunch engine through the local bridge and returns JSON. No listening server is required. The profile stores attempts, assistance, pending work and review dates outside the world. Preserve the entire instance's vecino directory. Never merge profiles or copy terminal learner data into a game profile. If a save fails, close the game and make a backup before diagnosing recovery.
+The game uses Python 3.12 and one private profile per singleplayer world. The worker reads a bounded JSON request from standard input, uses the shared Learning for Lunch engine through the local bridge and returns JSON. No listening server is required. The profile stores attempts, assistance, pending work and review dates outside the world. Preserve the entire instance's vecino directory. Never merge profiles or copy terminal learner data into a game profile. If a save fails, close the game and make a backup before diagnosing recovery.
 
 ## Optional speech
 
-Use Speech & Codex in pause settings. Test voice / Retry checks local synthesis. Check quiet mode and volume. The [playtest guide](../docs/spain/ANTONIO-PLAYTEST.md) describes the dedicated Python environment and local Spain Spanish Piper model. Windows uses winsound for Piper playback and Linux requires aplay. Without a model, Windows checks SAPI and OneCore and macOS uses Mónica. No microphone is needed. Automated client tests set VECINO_RENDER_ONLY=1 to check PCM output without playing sound.
+The world tutorial sets a starting speech rate. Use Replay in the answer screen to hear the visible question or latest response again. Type your answers. No microphone is needed. In pause settings, Speech & Codex → Test voice / Retry checks local synthesis. Check quiet mode and volume if the test is silent.
+
+The [playtest guide](../docs/spain/ANTONIO-PLAYTEST.md) describes the dedicated Python environment and local Spain Spanish Piper model. On Windows the mod detects that install under `%LOCALAPPDATA%\LearningForLunch\piper` when neither voice environment variable is set. Windows uses winsound for Piper playback and Linux requires aplay. Without a model, Windows checks SAPI and OneCore and macOS uses Mónica. Automated client tests set `VECINO_RENDER_ONLY=1` to check PCM output without playing sound.
 
 ## Optional Codex
 

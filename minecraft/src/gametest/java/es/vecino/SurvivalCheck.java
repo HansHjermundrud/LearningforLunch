@@ -390,6 +390,12 @@ final class SurvivalCheck {
                 check(c.currentScreen.children().stream().anyMatch(child -> child instanceof ButtonWidget b
                         && b.active && b.getMessage().getString().equals("Ask Antonio")), "Missing chat control");
                 capture(c, name, "progress-summary");
+                c.currentScreen.children().stream().filter(ButtonWidget.class::isInstance)
+                        .map(ButtonWidget.class::cast).filter(b->b.getMessage().getString().equals("Read feedback"))
+                        .findFirst().orElseThrow().onPress();
+                check(c.currentScreen instanceof FeedbackScreen && c.currentScreen.shouldPause()
+                        && Antonio.lastFeedback.contains(lesson.state.message()),"Missing paused feedback");
+                c.currentScreen.close();
                 c.currentScreen.keyPressed(GLFW.GLFW_KEY_J, 0, 0);
                 check(c.currentScreen == null, "J summary did not close");
                 System.out.println("Survival check passed: staged log, J, R, ignore, escape, reload, answer");

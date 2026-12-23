@@ -31,7 +31,7 @@ final class Lessons {
     }
 
     private static boolean awaitSpeech(Process child, Object ticket) throws InterruptedException, IOException {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(45);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(75);
         while (currentSpeech == ticket) {
             if (child.waitFor(35, TimeUnit.MILLISECONDS)) return currentSpeech == ticket;
             if (System.nanoTime() >= deadline) throw new IOException("Speech timeout");
@@ -189,6 +189,27 @@ final class Lessons {
         return runtime=dir;
     }
 
+    // Launchers often only inherit the normal Python path. Detect the documented
+    // per-user Piper install without changing the interpreter for lesson state.
+    private static void configureVoice(ProcessBuilder builder) {
+        var env=builder.environment();
+        var python=env.get("VECINO_VOICE_PYTHON");
+        if(python!=null && !python.isBlank()){
+            builder.command().set(0,python);
+            return;
+        }
+        var local=env.get("LOCALAPPDATA");
+        if(File.separatorChar!='\\' || local==null || env.containsKey("VECINO_PIPER_MODEL"))return;
+        var root=Path.of(local,"LearningForLunch","piper");
+        var executable=root.resolve("Scripts/python.exe");
+        var model=root.resolve("es_ES-davefx-medium.onnx");
+        if(root.isAbsolute() && Files.isRegularFile(executable) && Files.isReadable(model)
+                && Files.isReadable(Path.of(model+".json"))){
+            builder.command().set(0,executable.toString());
+            env.put("VECINO_PIPER_MODEL",model.toString());
+        }
+    }
+
     static CompletableFuture<JsonObject> invoke(String module, Object request) {
         String input=JSON.toJson(request);
         boolean speech=module.equals("voice") && request instanceof Map<?,?> params && "speak".equals(params.get("action"));
@@ -200,10 +221,10 @@ final class Lessons {
                 var dir=unpack();
                 String python=System.getenv().getOrDefault("VECINO_PYTHON",
                         File.separatorChar=='\\' ? "python.exe":"python3");
-                if(speech)python=System.getenv().getOrDefault("VECINO_VOICE_PYTHON",python);
                 var builder=new ProcessBuilder(python,"-I","-X","utf8",
                         dir.resolve("worker/"+module+".py").toString(),
                         home.resolve("profiles").toString(), dir.resolve("words.json").toString());
+                if(module.equals("voice"))configureVoice(builder);
                 builder.directory(dir.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
                 if (speech && ticket != currentSpeech) return cancelledSpeech();
                 var child=builder.start();
