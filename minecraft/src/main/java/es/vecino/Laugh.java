@@ -24,15 +24,7 @@ final class Laugh {
         d.drawTexture(texture, 337, 0, 337f, 0f, 175, 253, 512, 512);
         raisedArm(d, (int)(6*beat));
         crown(d);
-        m.push();
-        // A forward jab projects the end of the index towards the viewer.
-        m.translate(191 + 5*thrust, 375 - 7*thrust + 5*beat, 0);
-        m.multiply(RotationAxis.POSITIVE_Z.rotationDegrees((float)(13 + 3*beat)));
-        float scale = (float)(1 + .18*thrust);
-        m.scale(scale, scale, 1);
-        m.translate(-191, -375, 0);
-        point(d, thrust);
-        m.pop();
+        point(d, thrust, (int)(5*beat));
         tear(d, 180, 165, t*1.8, -1);
         tear(d, 291, 179, t*1.8 + .45, 1);
         m.pop();
@@ -62,63 +54,58 @@ final class Laugh {
     }
 
     private static void crown(DrawContext d) {
-        // Palm lies across the sloping top of the head. Fingers curl down over
-        // the front edge, with a contact shadow on the hair below each fingertip.
-        face(d, 0xff43231b, 231,44, 373,63, 363,111, 225,87);
-        face(d, EDGE, 238,35, 275,16, 376,27, 347,77);
-        face(d, LIGHT, 242,37, 277,21, 374,31, 341,67);
-        face(d, GLOW, 250,36, 278,21, 334,28, 307,42);
-        face(d, SKIN, 313,52, 371,31, 382,76, 341,94);
-        for (int i=0; i<4; i++) {
-            int x = 233 + 25*i, y = 36 + 4*i;
-            int end = y + (i == 0 ? 31 : i == 3 ? 40 : 46);
-            face(d, EDGE, x,y, x+27,y+4, x+22,end+5, x-6,end);
-            face(d, SKIN, x+2,y, x+24,y+4, x+19,end-3, x-3,end-6);
-            face(d, LIGHT, x+2,y, x+24,y+3, x+22,y+17, x,y+14);
-            face(d, GLOW, x+3,y, x+23,y+3, x+23,y+9, x+2,y+6);
-        }
-        face(d, EDGE, 332,66, 366,74, 352,117, 321,107);
-        face(d, SKIN, 335,65, 361,74, 349,111, 326,104);
-        face(d, LIGHT, 335,64, 349,68, 337,102, 326,100);
+        // The arm ends in one four-pixel-wide block resting across the hair.
+        var m=d.getMatrices();
+        m.push();
+        m.translate(252,28,0);
+        m.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(8));
+        d.fill(-1,62,94,79,0xff47241b);
+        face(d, GLOW, 0,0, 40,-14, 112,-14, 72,0);
+        face(d, SIDE, 72,0, 112,-14, 112,56, 72,72);
+        face(d, SKIN, 72,0, 112,-14, 112,26, 72,40);
+        squareEnd(d,18);
+        m.pop();
     }
 
-    private static void point(DrawContext d, double thrust) {
-        final int ink=0xff54271e;
-        // A thumb rises clear of the silhouette, separate from the index.
-        face(d, ink, 69,285, 118,263, 164,341, 101,378);
-        face(d, SIDE, 79,288, 115,273, 153,338, 106,367);
-        face(d, LIGHT, 79,288, 106,277, 139,336, 103,351);
-        face(d, GLOW, 80,288, 113,274, 121,289, 87,304);
-        // The outside of the hand connects the wrist to the folded fingers.
-        face(d, ink, 99,332, 178,305, 212,432, 131,457);
-        face(d, SIDE, 106,337, 174,314, 204,428, 137,449);
-        face(d, SKIN, 106,337, 154,318, 172,419, 130,426);
+    private static void squareEnd(DrawContext d, int pixel) {
+        // Vanilla-style skin texels, aligned to the end face of each cuboid.
+        int size=4*pixel;
+        d.fill(0,0,size,size,SKIN);
+        d.fill(0,0,size,pixel,LIGHT);
+        d.fill(0,0,pixel,pixel,GLOW);
+        d.fill(0,pixel,2*pixel,2*pixel,0xffffb87a);
+        d.fill(2*pixel,2*pixel,3*pixel,3*pixel,0xfff49559);
+        d.fill(0,3*pixel,size,size,0xffef9057);
+        d.fill(3*pixel,3*pixel,size,size,SIDE);
+    }
+
+    private static void point(DrawContext d, double thrust, int bob) {
+        // Fixed shoulder, expanding square end. The long top and side planes
+        // converge at the sleeve as the arm thrusts towards the camera.
+        int x=189+(int)(12*thrust), y=326-(int)(13*thrust)+bob;
+        int pixel=29+(int)(6*thrust), side=pixel*4;
+        face(d, EDGE, 106,289, 197,268, x+side+4,y-4, x-4,y-4);
+        face(d, LIGHT, 112,293, 196,274, x+side,y, x,y);
+        face(d, GLOW, 112,293, 143,286, x+pixel,y, x,y);
+        face(d, 0xffffad6c, 164,291, 190,286, 231,300, 207,304);
+        face(d, EDGE, 106,289, x,y-4, x,y+side+4, 124,376);
+        face(d, SHADE, 112,294, x,y, x,y+side, 130,373);
+        face(d, SIDE, 112,294, x,y, x,y+2*pixel, 122,337);
+        face(d, 0xffed9356, 129,303, 148,310, 151,334, 134,326);
+        var m=d.getMatrices();
+        m.push();
+        m.translate(x,y,0);
+        d.fill(-5,-5,side+5,side+5,EDGE);
+        squareEnd(d,pixel);
+        // Comic rays stay beyond the leading edge of the block.
+        m.translate(side+20,side/2,0);
+        m.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(-40));
         for (int i=0; i<3; i++) {
-            int x=138+3*i, y=358+30*i, right=253-5*i;
-            face(d, ink, x,y, right,y-5, right-2,y+32, x+5,y+39);
-            face(d, SHADE, x+9,y+6, right-7,y+2, right-9,y+26, x+10,y+31);
-            face(d, SKIN, x+10,y+6, right-23,y+2, right-23,y+22, x+11,y+26);
-            face(d, LIGHT, x+10,y+6, x+42,y+4, x+43,y+23, x+11,y+26);
+            face(d, 0xff54271e, 12,-6, 71,-17, 71,17, 12,6);
+            face(d, 0xffffea6a, 19,-3, 65,-10, 65,10, 19,3);
+            m.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(40));
         }
-        // Long index in three-quarter perspective. Keep a clear gap above
-        // the curled fingers and grow the front plane during each jab.
-        face(d, ink, 135,315, 315,301, 322,380, 142,365);
-        face(d, SHADE, 142,323, 313,309, 315,371, 148,358);
-        face(d, SKIN, 142,322, 313,309, 315,354, 147,348);
-        face(d, LIGHT, 142,322, 313,309, 313,326, 146,335);
-        face(d, GLOW, 145,321, 218,315, 215,325, 146,334);
-        face(d, ink, 293,304, 351,292, 366,364, 306,381);
-        face(d, SIDE, 301,311, 345,301, 356,358, 312,371);
-        face(d, LIGHT, 301,311, 345,301, 353,344, 310,356);
-        face(d, GLOW, 301,311, 345,301, 348,315, 304,326);
-        // Constant impact rays pulse in time with the laugh.
-        int x = 374 + (int)(9*thrust);
-        face(d, ink, x-8,306, x+33,274, x+54,295, x+2,318);
-        face(d, ink, x+1,327, x+66,315, x+64,346, x+2,346);
-        face(d, ink, x+5,355, x+61,380, x+39,408, x-4,369);
-        face(d, 0xffffea6a, x-2,306, x+33,281, x+45,294, x+2,312);
-        face(d, 0xffffea6a, x+6,331, x+60,321, x+59,341, x+7,341);
-        face(d, 0xffffea6a, x+7,362, x+53,382, x+39,400, x+3,368);
+        m.pop();
     }
 
     private static void tear(DrawContext d, int x, int y, double cycle, int side) {

@@ -82,6 +82,31 @@ public final class PacingCheck {
     public static void main(String[] args){
         reactions();
         repeatHarvest();
+        var rotation=new Pacing();
+        var dueWords=java.util.List.of("torch","bread","wood");
+        for(int i=0;i<10;i++){
+            String next=rotation.review(dueWords,id->!id.equals("bread"));
+            assert next.equals(i%2==0?"torch":"wood");
+            rotation.reviewed(next);
+        }
+        assert rotation.review(dueWords,id->false).isEmpty();
+        assert rotation.review(java.util.List.of(),id->true).isEmpty();
+        assert rotation.topic(dueWords,dueWords,"torch",id->id.equals("wood")).equals("wood");
+        assert rotation.topic(dueWords,dueWords,"torch",id->false).isEmpty();
+        assert Pacing.reveals("¡Pan!","el pan");
+        assert Pacing.reveals("Mis antorchas.","una antorcha");
+        assert Pacing.reveals("Un bloque de madera.","madera");
+        assert !Pacing.reveals("Mi pantalla.","pan");
+        assert !Pacing.reveals("La espalda.","pala");
+        int rotatingReviews=0, rotatingExamples=0;
+        for(int i=0;i<12000;i++){
+            switch(rotation.tick(false,false,true,true,1200,1200)){
+                case REVIEW -> rotatingReviews++;
+                case EXAMPLE -> rotatingExamples++;
+                default -> {}
+            }
+        }
+        assert rotatingExamples==5 && rotatingReviews==5;
         var history = new ActivityHistory();
         int[] totals = new int[ActivityHistory.Action.values().length];
         totals[0] = 50;
@@ -117,13 +142,13 @@ public final class PacingCheck {
         for(int cycle=0;cycle<500;cycle++){
             var seen=new java.util.HashSet<String>();
             for(int i=0;i<4;i++){
-                String target=longGame.topic(bank,java.util.List.of("torch","apple"),"bread","wood");
+                String target=longGame.topic(bank,java.util.List.of("torch","apple"),"bread",id->!id.equals("wood"));
                 assert !target.equals("wood") && bank.contains(target) && seen.add(target);
             }
         }
         int afterDragon=0;
         for(int i=0;i<72000;i++)
-            if(longGame.tick(false,false,false,false,false,0,1800)==Pacing.Prompt.EXAMPLE)afterDragon++;
+            if(longGame.tick(false,false,false,false,0,1800)==Pacing.Prompt.EXAMPLE)afterDragon++;
         assert afterDragon==20;
         var clock=new Pacing();
         assert !Pacing.canQueue(99999,0);
@@ -132,15 +157,15 @@ public final class PacingCheck {
         assert !Pacing.canQueue(449,600);
         assert Pacing.canQueue(450,600);
         var spaced=new Pacing();
-        for(int i=0;i<1199;i++)spaced.tick(false,false,false,true,true,1200,1200);
+        for(int i=0;i<1199;i++)spaced.tick(false,false,true,true,1200,1200);
         spaced.captionShown();
         for(int i=0;i<1199;i++)
-            assert spaced.tick(false,false,false,true,true,1200,1200)==Pacing.Prompt.NONE;
-        assert spaced.tick(false,false,false,true,true,1200,1200)==Pacing.Prompt.REVIEW;
+            assert spaced.tick(false,false,true,true,1200,1200)==Pacing.Prompt.NONE;
+        assert spaced.tick(false,false,true,true,1200,1200)==Pacing.Prompt.REVIEW;
         int reminders=0,reviews=0;
         for(int i=0;i<72000;i++){
             boolean mining=i%400<280;
-            var p=clock.tick(false,mining,false,true,true,12000,6000);
+            var p=clock.tick(false,mining,true,true,12000,6000);
             if(p!=Pacing.Prompt.NONE){
                 assert !mining && i%400>=379;
                 reminders++;
@@ -149,11 +174,11 @@ public final class PacingCheck {
         }
         assert reminders>0 && reminders<=18 && reviews>=4;
         for(int i=0;i<72000;i++)
-            assert clock.tick(false,false,true,true,true,1200,1200)==Pacing.Prompt.NONE;
+            assert clock.tick(false,true,true,true,1200,1200)==Pacing.Prompt.NONE;
         for(int i=0;i<72000;i++)
-            assert clock.tick(true,false,false,true,true,1200,1200)==Pacing.Prompt.NONE;
+            assert clock.tick(true,false,true,true,1200,1200)==Pacing.Prompt.NONE;
         for(int i=0;i<72000;i++)
-            assert clock.tick(false,false,false,true,true,0,0)==Pacing.Prompt.NONE;
+            assert clock.tick(false,false,true,true,0,0)==Pacing.Prompt.NONE;
         System.out.println("One simulated mining hour: "+reminders+" reminders including "+reviews+" reviews");
     }
 }

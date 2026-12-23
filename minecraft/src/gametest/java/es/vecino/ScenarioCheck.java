@@ -198,11 +198,20 @@ final class ScenarioCheck {
                 opts.voice=false;
                 require(lesson.calls == 0 && lesson.state.rev() == revision, "Unexpected call or grading");
                 System.out.println("Scenario passed: three stone harvests, damage suppression and torch placement");
-                KeyBinding.onKeyPressed(InputUtil.fromKeyCode(GLFW.GLFW_KEY_R, 0));
+                // R on this caption now deliberately starts graded torch practice.
+                // Dismiss it first to exercise ungraded chat under attack.
+                require(Antonio.canPracticeCaption(), "Missing torch practice shortcut");
+                KeyBinding.onKeyPressed(InputUtil.fromKeyCode(GLFW.GLFW_KEY_H, 0));
                 advance();
             }
             case 5 -> {
+                if(ticks==1){
+                    require(remaining==0 && !lesson.pending(), "Dismiss opened a lesson");
+                    KeyBinding.onKeyPressed(InputUtil.fromKeyCode(GLFW.GLFW_KEY_R, 0));
+                    return;
+                }
                 if (!(c.currentScreen instanceof AnswerScreen screen)) return;
+                require(!lesson.pending() && lesson.state.rev()==revision,"Expected ungraded chat");
                 if(screen.feedback.isEmpty()){
                     screen.showChat(true,"¡Ey! ¿Qué tal? ¿Hoy toca practicar español o seguimos con el «hello»?");
                     return;
@@ -280,6 +289,7 @@ final class ScenarioCheck {
                 advance();
             }
             case 11 -> {
+                if(remaining>0 && pose.equals("celebrate"))Antonio.dismissMessage();
                 require(remaining==0,"Repeated first-craft prompt");
                 if(!action.isDone() || ticks<40)return;
                 require(action.join(),"Repeat did not change vanilla crafted count");

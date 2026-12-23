@@ -37,6 +37,27 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(context(dict(context=data)), ["log:4", "night:1"])
         self.assertEqual(len(context(dict(context=["log:1"]*500))), 8)
 
+    def test_failure_after_submission_keeps_visit_charge(self):
+        req = dict(profile=str(uuid4()), session=str(uuid4()), id=str(uuid4()),
+                   v=1, action="opportunity", fact="log", live=True)
+        source, output = Mock(), io.StringIO()
+        source.buffer.readline.side_effect = [(json.dumps(req) + "\n").encode(), b""]
+
+        def failed_save(req, profiles, bank, *, transport):
+            transport({"prompt": None}, "fixture", {}, 9999999999999)
+            raise OSError("simulated interruption")
+
+        with (tempfile.TemporaryDirectory() as temp,
+              patch("worker.bridge.sys.stdin", source), patch("worker.bridge.sys.stdout", output),
+              patch("worker.bridge.codex_tutor.installation", return_value=("mock", {})),
+              patch("worker.bridge.run", side_effect=failed_save),
+              patch("worker.bridge.AppServer") as factory):
+            server = factory.return_value.__enter__.return_value
+            server.submitted = True
+            serve(Path(temp), Path(temp) / "words.json")
+        self.assertEqual(json.loads(output.getvalue()), dict(
+            v=1, id=req["id"], ok=False, submitted=True, status="connection_failure"))
+
     def test_session_binding(self):
         root = Path(__file__).resolve().parents[1]
         base = dict(profile=str(uuid4()), session=str(uuid4()), v=1, live=False)

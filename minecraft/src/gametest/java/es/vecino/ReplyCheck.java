@@ -4,6 +4,7 @@ import java.util.concurrent.CompletableFuture;
 import net.minecraft.block.Blocks;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.widget.TextFieldWidget;
+import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
 import net.minecraft.client.util.ScreenshotRecorder;
@@ -23,6 +24,8 @@ final class ReplyCheck {
     private int phase, ticks, paused, revision, visible;
     private boolean bread;
     private CompletableFuture<Void> action;
+    private CompletableFuture<Lessons.Reply> receipt;
+    private boolean recovering;
 
     private static void require(boolean ok, String message) {
         if (!ok) throw new AssertionError(message);
@@ -30,6 +33,13 @@ final class ReplyCheck {
 
     private static void key(int code) {
         KeyBinding.onKeyPressed(InputUtil.fromKeyCode(code, 0));
+    }
+
+    private void click(Screen card,String label){
+        card.children().stream().filter(net.minecraft.client.gui.widget.ButtonWidget.class::isInstance)
+                .map(net.minecraft.client.gui.widget.ButtonWidget.class::cast)
+                .filter(b->b.active && b.getMessage().getString().equals(label))
+                .findFirst().orElseThrow().onPress();
     }
 
     private void next(int step) {
@@ -99,6 +109,18 @@ final class ReplyCheck {
                 var card = (PhraseCard)c.currentScreen;
                 require(card.selectedItem().isOf(bread ? Items.BREAD : Items.TORCH), "Wrong J image for " + word);
                 require(remaining == paused && revision == lesson.state.rev(), "J consumed caption time or graded");
+                if(bread && ticks==10){
+                    card.keyPressed(GLFW.GLFW_KEY_RIGHT,0,0);
+                    require(card.selectedItem().isOf(Items.TORCH),"Expected previous torch");
+                    click(card,"Remove");
+                    var next=(PhraseCard)c.currentScreen;
+                    require(Antonio.canUndo() && next.selectedItem().isOf(Items.BREAD),"Wrong card removed");
+                    click(next,"Undo");
+                    var restored=(PhraseCard)c.currentScreen;
+                    require(restored.selectedItem().isOf(Items.TORCH) && !Antonio.canUndo(),"Card undo failed");
+                    restored.keyPressed(GLFW.GLFW_KEY_RIGHT,0,0);
+                    System.out.println("J card removal and undo passed");
+                }
                 if (ticks < 32) return;
                 ScreenshotRecorder.saveScreenshot(c.runDirectory, word + "-card.png", c.getFramebuffer(), ignored -> {});
                 card.keyPressed(GLFW.GLFW_KEY_J, 0, 0);
@@ -129,10 +151,61 @@ final class ReplyCheck {
                     bread = true;
                     perform(c);
                 } else {
-                    c.world.disconnect();
-                    c.disconnect();
-                    c.scheduleStop();
+                    // Simulate a lost acknowledgement without modifying the profile.
+                    // The worker records this answer, but the HUD never sees the receipt.
+                    receipt=lesson.request("ask","stone","",opts.threshold);
+                    next(5);
                 }
+            }
+            case 5 -> {
+                if(!receipt.isDone())return;
+                lesson.state=receipt.join();
+                require(lesson.pending() && lesson.state.word().equals("stone"),"Missing recovery fixture");
+                receipt=lesson.request("answer","","piedra",opts.threshold);
+                next(6);
+            }
+            case 6 -> {
+                if(!receipt.isDone())return;
+                require(receipt.join().progress().attempts()==3,"Fixture grade did not commit");
+                // The next request has a stale revision. It must be rejected,
+                // followed by a read-only sync, never another grade or question.
+                Antonio.send("ask","wood","");
+                next(7);
+            }
+            case 7 -> {
+                recovering |= Antonio.syncFailed;
+                if(lesson.busy)return;
+                require(recovering && !Antonio.syncFailed && !lesson.pending(),"Failed to reconcile stale HUD");
+                require(lesson.state.rev()==receipt.join().rev() && lesson.state.progress().attempts()==3,
+                        "A lost acknowledgement changed the saved grade");
+                System.out.println("Recovered lost receipt exactly once with no resubmission");
+                Antonio.practiceNow("wood");
+                next(8);
+            }
+            case 8 -> {
+                if(lesson.busy || !(c.currentScreen instanceof AnswerScreen screen))return;
+                require(lesson.pending() && lesson.state.word().equals("wood"),"Expected a new wood question");
+                revision=lesson.state.rev();
+                click(screen,"I don't know");
+                click(screen,"Keep trying");
+                require(lesson.pending() && !lesson.busy && lesson.state.rev()==revision,"Cancel recorded a grade");
+                click(screen,"I don't know");
+                next(9);
+            }
+            case 9 -> {
+                if(ticks<12)return;
+                ScreenshotRecorder.saveScreenshot(c.runDirectory,"show-answer.png",c.getFramebuffer(),ignored -> {});
+                click(c.currentScreen,"Show answer");
+                next(10);
+            }
+            case 10 -> {
+                if(lesson.busy)return;
+                require(!lesson.pending() && c.currentScreen==null && lesson.state.progress().attempts()==4 &&
+                        "unknown".equals(lesson.state.result()) && caption.contains("madera"),"Failed to show answer");
+                System.out.println("Confirmed show-answer action closed the question without a model call");
+                c.world.disconnect();
+                c.disconnect();
+                c.scheduleStop();
             }
         }
     }

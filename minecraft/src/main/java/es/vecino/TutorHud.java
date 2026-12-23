@@ -37,7 +37,7 @@ final class TutorHud {
         // Keep the crosshair clear at every GUI scale, including 320x240.
         int maxWidth=Math.min(232,width/2-34);
         String title=pose.equals("cheer") && detail.isBlank()?(beginner()?"First craft!":"¡Primera vez!"):"Antonio";
-        String key=lesson.pending()?"Reply":Antonio.canAdvance()?"Next":Antonio.canPracticeCaption()?"Practice":"";
+        String key=lesson.pending()?(pose.equals("listen")?"Reply":"Resume"):Antonio.canAdvance()?"Next":Antonio.canPracticeCaption()?"Practice":"";
         if(!key.isEmpty())key="["+answer.getBoundKeyLocalizedText().getString()+"] "+key;
         if(Antonio.hudSpeech && Antonio.canReplay()){
             String action="["+replay.getBoundKeyLocalizedText().getString()+"] Replay";

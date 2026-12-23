@@ -187,6 +187,15 @@ class AppServerTests(unittest.TestCase):
         self.assertIsNotNone(peer.poll())
         self.assertFalse(Path(peer.options["cwd"]).exists())
 
+    def test_long_visit_rotates_context_without_replaying_a_turn(self):
+        with self.connect(["ok"] * 32, ["ok"]) as server:
+            for _ in range(33):
+                self.assertEqual(self.ask(server), {"verdict": "pass"})
+            self.assertEqual(len(self.peers), 2)
+            self.assertIsNotNone(self.peers[0].poll())
+            self.assertEqual([sum(r.get("method") == "turn/start" for r in p.received)
+                              for p in self.peers], [32, 1])
+
     def test_reject_bad_data_and_tools(self):
         for case in ("broken", "oversize", "malformed", "duplicate", "multiple", "failed", "tool",
                      "early_tool", "foreign", "stale",

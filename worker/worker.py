@@ -245,6 +245,9 @@ class Lesson:
         self.transport = transport
         self.folder = folder
         self.deadline = deadline
+        # Keep time for the engine to persist the answer, grade and fresh
+        # snapshot even when a transport uses its entire budget.
+        self.model_deadline = deadline - 8000
         self.words = words
         if prepare(folder):
             self.call(kind="command", module="state", args=["validate"])
@@ -312,6 +315,11 @@ class Lesson:
         difficulty = self.difficulty
         cards = {c["check"]: c for c in self.data["cards"] if c["node"] == key}
         due = [c for c in self.due if c["node"] == key]
+        generate_live = ambient and req.get("live") is True and time.time()*1000 < self.model_deadline
+        can_explain = generate_live and self.transport is not None and req.get("canExplain", True)
+        if not can_explain:
+            # A due explanation must not hide a playable review of the same word.
+            due = [c for c in due if not c["check"].endswith("/explain")]
         mode = "name"
         if due:
             mode = due[0]["check"].split("/")[-1]
@@ -326,12 +334,10 @@ class Lesson:
                 mode = "request"
         elif ambient and next_skill(history, difficulty) != "name":
             mode = "request"
-        if mode == "explain" and not req.get("canExplain", True):
-            return
-        prior = cards.get(key + "/" + mode)
-        kind = "initial"
-        if prior:
-            kind = "review" if prior in due else "practice"
+        if mode == "explain" and not can_explain:
+            # An explanation needs live grading. Rehearse the same word without
+            # consuming or moving the explanation's scheduled review.
+            mode = "request"
         prompt = f"How do you say {word['en']} in Spanish?"
         if mode == "request":
             prompt = f"Ask a friend for {word['en']} in Spanish."
@@ -346,7 +352,7 @@ class Lesson:
             hint = "Start with ¿Me das…? · Can you give me…?"
         aliases = word.get("aliases", [])
         live = False
-        if ambient and req.get("live") is True:
+        if generate_live:
             state = self.learner_state(key, req.get("exposed"))
             options = dict(state=state)
             if self.transport is not None:
@@ -358,14 +364,20 @@ class Lesson:
             try:
                 turn = generate(key, word["en"], req["fact"], mode,
                                 "normal" if difficulty == "steady" else difficulty,
-                                [a["result"] for a in history[-3:]], [word["es"], *aliases], self.deadline, **options)
+                                [a["result"] for a in history[-3:]], [word["es"], *aliases], self.model_deadline, **options)
                 if turn:
                     prompt, hint = turn["prompt"], turn["hint"]
                     live = True
             except (ImportError, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
                 pass
         if mode == "explain" and not live:
-            return
+            # No second model request. Rehearse locally and keep the original
+            # explanation on the schedule until live grading is available.
+            mode = "request"
+            prompt = f"Ask a friend for {word['en']} in Spanish."
+            hint = "Start with ¿Me das…? · Can you give me…?"
+        prior = cards.get(key + "/" + mode)
+        kind = "initial" if not prior else "review" if prior in due else "practice"
         support = support_for(self.attempts, key, difficulty)
         if support == "guided" and mode == "name":
             prompt += " Just the Spanish name is enough."
@@ -378,6 +390,10 @@ class Lesson:
         # skill and provenance across restarts, even after a word bank update.
         if ambient and hasattr(self.transport, "before_ask"):
             self.transport.before_ask()
+        # Existing worlds keep their approved plan when a mod update adds
+        # vocabulary. Extend it only when the new objective is actually used.
+        if not any(node["id"] == key for node in self.data["topic"]["plan"]["nodes"]):
+            self.write(["node-add", key, "Say " + word["en"]])
         self.write(["ask", key, "--check", mode, "--kind", kind, "--adhoc"],
                    dict(type="short", question=prompt, answer=word["es"], required=required,
                         accepted=aliases, hints=[hint], live=live, exposed=req.get("exposed") is True,
@@ -401,19 +417,29 @@ class Lesson:
             if mode == "request" and not request:
                 return self.guide(pending, "Right word! Try ¿Me das …? · Can you give me …?")
             self.minor_slip = noun not in valid
-        if self.transport is not None and req.get("live") is True:
-            review = provider("evaluate", word["en"], mode, pending["question"], text, self.deadline,
-                              transport=self.transport,
-                              state=self.learner_state(pending["node"], pending["assistance"]))
+        consent = req.get("live") is True and req.get("assessment") is True
+        if self.transport is not None and consent:
+            review = None
+            if time.time()*1000 < self.model_deadline:
+                try:
+                    review = provider("evaluate", word["en"], mode, pending["question"], text,
+                                      self.model_deadline, transport=self.transport,
+                                      state=self.learner_state(pending["node"], pending["assistance"]))
+                except (OSError, subprocess.SubprocessError):
+                    pass
             if not review:
+                # An offline prompt must stay playable if Codex is still down.
+                # A live assessment stays pending until the player retries.
+                if not rubric.get("live") and mode in ("name", "request") and (
+                        mode == "name" or request) and (noun in valid or matched):
+                    return "pass", "", False
                 return None, "Assessment unavailable. Please retry.", False
             verdict = review["verdict"]
             if matched and verdict in ("fail", "partial"):
                 # The noun is clear. Model its spelling without penalising an early slip.
                 return "pass", "", True
             if verdict == "clarify":
-                if (review.get("assistance") == "hint" and not pending["assistance"]
-                        and self.data["stage"] == "question"):
+                if review.get("assistance") == "hint" and not pending["assistance"]:
                     self.write(["hint", "--level", "nudge"])
                 return None, review["feedback"], True
             require(verdict in ("pass", "partial", "fail"))
@@ -440,9 +466,9 @@ class Lesson:
             return "fail", "wood-stone", False
         if any(noun in map(normalize, [w["es"], *w.get("aliases", [])]) for w in self.words.values()):
             return "fail", "", False
-        if req.get("assessment") is True and req.get("live") is True and " " in value:
+        if consent and " " in value and time.time()*1000 < self.model_deadline:
             try:
-                verdict = assess(word["en"], mode, text, self.deadline)
+                verdict = assess(word["en"], mode, text, self.model_deadline)
                 if verdict in ("pass", "fail"):
                     return verdict, "", True
             except (ImportError, OSError, ValueError, subprocess.SubprocessError):
@@ -450,7 +476,7 @@ class Lesson:
         return None, "Could you rephrase that? No grade yet.", False
 
     def guide(self, pending, message, live=False):
-        if not pending["assistance"] and self.data["stage"] == "question":
+        if not pending["assistance"]:
             self.write(["hint", "--level", "nudge"])
         return None, message, live
 
@@ -478,19 +504,19 @@ class Lesson:
             if not attempt:
                 require(p and req["pending"] == p["id"] and req["rev"] == self.data["rev"])
                 if action == "hint":
-                    require(self.data["stage"] == "question")
                     if not p["assistance"]:
                         self.write(["hint", "--level", "nudge"])
                     require(self.pending and self.pending["id"] == p["id"] and self.pending["assistance"])
                     message = self.pending["hints"][0]
                 else:
-                    if (req.get("exposed") or p["key"].get("exposed")) and not p["assistance"] and self.data["stage"] == "question":
+                    if (req.get("exposed") or p["key"].get("exposed")) and not p["assistance"]:
                         self.write(["hint", "--level", "nudge"])
                         require(self.pending and self.pending["id"] == p["id"] and self.pending["assistance"])
                     reason = ""
-                    text = p["response"] if self.data["stage"] == "assessment" else req.get("answer", "")
-                    if action == "unknown" or (self.data["stage"] == "assessment" and text == "I don't know"):
-                        require(self.data["stage"] == "question" or text == "I don't know")
+                    # Consent applies only to this submission. Never forward a
+                    # stored response from an interrupted older mod version.
+                    text = req.get("answer", "")
+                    if action == "unknown":
                         text, result = "I don't know", "unknown"
                     else:
                         require(isinstance(text, str) and len(text) <= 160 and normalize(text))
@@ -498,11 +524,14 @@ class Lesson:
                     if not result:
                         message, clarify = reason, True
                     else:
-                        if self.data["stage"] == "question":
+                        # record stores the response and grade in one transaction.
+                        # Only legacy split writes already have a response that
+                        # the engine would otherwise keep instead of this one.
+                        if self.data["stage"] == "assessment" and p.get("response") != text:
                             self.write(["answer", "--", text])
                             require(self.pending and self.pending["id"] == p["id"])
                         quality = {"pass": 4 if self.minor_slip else 5, "partial": 2, "fail": 1, "unknown": 0}
-                        self.write(["record"], dict(op="spanish-" + p["id"], misconception=reason,
+                        self.write(["record"], dict(op="spanish-" + p["id"], response=text, misconception=reason,
                                    result=result, quality=quality[result],
                                    note=req["session"], promote=True, practice_history_only=True))
                         attempt = next(a for a in self.attempts if a["pending"] == p["id"])
@@ -551,6 +580,7 @@ def run(req, profiles, bank, *, transport=None):
         for text in (word["es"], word["en"], word["example"], *word.get("aliases", [])):
             require(isinstance(text, str) and 0 < len(text.strip()) <= 256)
     deadline = min(time.time() * 1000 + 80000, req.get("deadline", float("inf")))
+    require(deadline > time.time() * 1000)
     return Lesson(profiles.resolve() / req["profile"], words, deadline, transport).handle(req)
 
 

@@ -60,7 +60,7 @@ class Opportunity:
     """Serialize cancellation against the point of submitting the ask command."""
     def __init__(self):
         self.lock = threading.Lock()
-        self.cancelled = self.committed = False
+        self.cancelled = self.committed = self.submitted = False
         self.server = None
 
     def check(self):
@@ -100,14 +100,14 @@ def process(req, profiles, bank, server, binary, env, guard):
         try:
             result = server.request(fields, instruction, payload, deadline)
         finally:
-            response["submitted"] = server.submitted
+            guard.submitted = response["submitted"] = server.submitted
             guard.check()
         if (not server.submitted and server.status == "connection_failure"
                 and time.time()*1000 < deadline):
             login = codex_tutor.login_status(binary, env)
             guard.check()
             if login == "chatgpt":
-                response["submitted"] = True
+                guard.submitted = response["submitted"] = True
                 result = codex_tutor.request(fields, instruction, payload, deadline)
                 guard.check()
                 if result:
@@ -157,7 +157,7 @@ def serve(profiles, bank):
                 try:
                     response = process(req, profiles, bank, server, binary, env, guard)
                 except Exception:
-                    response = dict(v=1, id=req["id"], ok=False, submitted=False,
+                    response = dict(v=1, id=req["id"], ok=False, submitted=guard.submitted,
                                     status="connection_failure")
                 with lock:
                     pending.pop(req["id"], None)

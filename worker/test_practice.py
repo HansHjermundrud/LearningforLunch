@@ -26,6 +26,17 @@ class PracticeTests(unittest.TestCase):
             self.assertTrue(result["independent"])
         self.assertEqual(result["progress"]["nextMode"], "review")
 
+    def test_missing_live_grading_keeps_explanation_ready_for_later(self):
+        for answer in ("Antorcha.", "¿Me das una antorcha?"):
+            q = self.loop.ask()
+            result = self.loop.call("answer", q, answer=answer)
+        self.assertEqual(result["progress"]["nextMode"], "explain")
+        q = self.loop.call("opportunity", fact="practice", word="torch", canExplain=False)
+        self.assertEqual(q["mode"], "request")
+        result = self.loop.call("answer", q, answer="¿Me das una antorcha?")
+        self.assertEqual(result["progress"]["nextMode"], "explain")
+        self.assertEqual(self.loop.ask()["mode"], "explain")
+
     def test_optional_hint_preserves_mastery_until_due(self):
         self.master_torch()
         schedule = [(c["check"], c["due"], c["reps"]) for c in self.loop.deck()]

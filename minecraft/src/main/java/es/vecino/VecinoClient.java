@@ -42,9 +42,9 @@ public final class VecinoClient implements ClientModInitializer {
         ClientTickEvents.END_CLIENT_TICK.register(VecinoClient::tick);
         HudRenderCallback.EVENT.register((draw,delta)->hud(draw));
         ItemTooltipCallback.EVENT.register((stack,ctx,type,lines)->{
+            if(!ClientNames.active())return;
             var w=lookup(stack);
-            if(w==null || lesson.pending() && lesson.state.word().equals(w.id())) return;
-            if(level(w)>0 && !lines.isEmpty())
+            if(w!=null && level(w)>0 && !lines.isEmpty() && !lesson.busy && !Antonio.syncFailed && Antonio.eligibleExample(w.id()))
                 lines.add(1,Text.literal(w.example()+(beginner()?" · "+w.englishExample():"")).formatted(Formatting.DARK_AQUA));
         });
     }
@@ -80,12 +80,27 @@ public final class VecinoClient implements ClientModInitializer {
         MinecraftClient.getInstance().player.sendMessage(Text.literal(opts.quiet ?
                 "Quiet · reminders paused" : "Antonio · reminders on"),true);
     }
+    // Key bindings belong to the installation. Migrate the old unbound
+    // default just once, even if the player creates several new saves.
+    private static void migrateDismissKey(MinecraftClient c){
+        var marker=Lessons.home.resolve("dismiss-key-migrated");
+        try{
+            java.nio.file.Files.createFile(marker);
+        }catch(java.io.IOException ignored){return;}
+        if(!opts.dismissKeyChecked && later.isUnbound() &&
+                Arrays.stream(c.options.allKeys).noneMatch(k->k.matchesKey(GLFW.GLFW_KEY_H,0))){
+            c.options.setKeyCode(later,later.getDefaultKey());
+            KeyBinding.updateKeysByCode();
+        }
+    }
     private static void tick(MinecraftClient c){
-        if(c.player==null || c.getServer()==null || !c.isInSingleplayer()){
+        if(c.getServer()==null || !c.isInSingleplayer()){
+            if(sessionServer==null && lesson==null)return;
             if(lesson!=null)lesson.close();
             sessionServer=null; Antonio.reset(); lesson=null; opts=null; remaining=0; pacing=new Pacing();
             return;
         }
+        if(c.player==null)return;
         if(sessionServer!=c.getServer()){
             if(lesson!=null)lesson.close();
             sessionServer=c.getServer();
@@ -94,29 +109,17 @@ public final class VecinoClient implements ClientModInitializer {
         if(opts==null){
             opts=Options.forWorld(Lessons.home.resolve("settings"),
                     sessionServer.getSavePath(net.minecraft.util.WorldSavePath.ROOT));
-            // Older installs saved the former unbound default. Respect any later rebind or unbind.
-            if(!opts.dismissKeyChecked && !opts.saveFailed){
-                if(later.isUnbound() && Arrays.stream(c.options.allKeys).noneMatch(k->k.matchesKey(GLFW.GLFW_KEY_H,0))){
-                    c.options.setKeyCode(later,later.getDefaultKey());
-                    KeyBinding.updateKeysByCode();
-                }
-                opts.dismissKeyChecked=true;
-                opts.save();
-            }
+            if(!opts.saveFailed)migrateDismissKey(c);
             lesson=new Lessons(opts.profile);
-            var active=lesson;
-            if(!opts.saveFailed){
-                active.busy=true;
-                active.request("sync","","",opts.threshold).whenComplete((reply,error)->c.execute(()->{
-                    active.busy=false;
-                    if(lesson==active && reply!=null){
-                        active.state=reply;
-                        Antonio.progress=Antonio.summary(reply.progress());
-                    }
-                }));
-            }
+            if(!opts.saveFailed)Antonio.sync(true);
         }
-        if(!opts.tutorialComplete && !opts.saveFailed){
+        if(opts.saveFailed){
+            if(remaining>0)Antonio.dismiss();
+            while(phrases.wasPressed() || answer.wasPressed() || quiet.wasPressed() ||
+                    replay.wasPressed() || settings.wasPressed() || later.wasPressed()){}
+            return;
+        }
+        if(!opts.tutorialComplete){
             if(c.currentScreen==null && c.getOverlay()==null && c.player.isAlive())
                 c.setScreen(new TutorialScreen());
             return;
@@ -141,17 +144,21 @@ public final class VecinoClient implements ClientModInitializer {
         boolean busy=interrupt || c.player.isUsingItem();
         if(Antonio.tick(c,busy)) return;
         var w=busy?null:lookup(c.player.getMainHandStack());
-        var prompt=pacing.tick(opts.quiet,busy || lesson.busy,false,
-                !lesson.pending() && !lesson.state.due().isEmpty(),w!=null && level(w)>0,opts.reviewPace,opts.frequency);
+        // Pending questions suppress reviews, but leave unrelated examples available.
+        String reviewId=lesson.pending()?"":pacing.review(lesson.state.due(),Antonio::eligibleExample);
+        var prompt=pacing.tick(opts.quiet,busy || lesson.busy,
+                !reviewId.isEmpty(),w!=null && level(w)>0,opts.reviewPace,opts.frequency);
         if(prompt==Pacing.Prompt.REVIEW){
-            var review=words.get(lesson.state.due().getFirst());
+            var review=words.get(reviewId);
             if(review!=null){
-                show("proud","Ready to review "+review.en()+"?");
+                pacing.reviewed(reviewId);
+                show("proud","¿Repasamos?","Ready to review "+review.en()+"?");
                 Antonio.captionTarget=review.id();
+                Antonio.narrate("¿Repasamos?");
             }
         }else if(prompt==Pacing.Prompt.EXAMPLE){
             String id=pacing.topic(words.keySet(),lesson.state.priorityWords(),
-                    w==null?"":w.id(),lesson.state.word());
+                    w==null?"":w.id(),Antonio::eligibleExample);
             var topic=words.get(id);
             if(topic!=null)Antonio.example(topic);
         }
@@ -170,7 +177,12 @@ public final class VecinoClient implements ClientModInitializer {
     }
     private static void hud(DrawContext d){
         var client=MinecraftClient.getInstance();
-        if(opts==null || opts.quiet || client.options.hudHidden || client.currentScreen!=null) return;
+        if(opts==null || client.options.hudHidden || client.currentScreen!=null || client.player==null)return;
+        if(opts.saveFailed){
+            TutorHud.drawStatus(d,"Antonio paused · Check save permissions");
+            return;
+        }
+        if(opts.quiet)return;
         if(remaining>0){if(!Advancements.draw(d))TutorHud.draw(d);}
         else TutorHud.drawStatus(d,Antonio.statusLine());
     }

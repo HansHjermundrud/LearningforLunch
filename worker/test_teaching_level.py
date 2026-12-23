@@ -64,7 +64,8 @@ class TeachingLevelTests(unittest.TestCase):
             base = dict(v=1, profile=str(uuid4()), difficulty="gentle", session=str(uuid4()))
 
             def turn(action, transport=None, **kwargs):
-                req = dict(base, action=action, id=str(uuid4()), live=bool(transport), **kwargs)
+                req = dict(base, action=action, id=str(uuid4()), live=bool(transport),
+                           assessment=bool(transport), **kwargs)
                 return run(req, root, BANK, transport=transport)
 
             for key, answer in [("apple", "manzana"), ("bread", "pan"), ("torch", "antorcha"),

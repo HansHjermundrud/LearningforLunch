@@ -3,11 +3,12 @@ import json
 import os
 from pathlib import Path
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
-from worker.worker import run
+from worker.worker import Lesson, run
 
 
 class LearningLoopTests(unittest.TestCase):
@@ -108,6 +109,17 @@ class LearningLoopTests(unittest.TestCase):
         self.assertLessEqual(result["quality"], 2)
         self.assertEqual(self.ask()["mode"], "name")
 
+    def test_offline_prompt_accepts_known_answer_during_extended_outage(self):
+        with patch.object(self, "model", return_value=None):
+            q = self.call("opportunity", fact="torch")
+            self.assertFalse(q["live"])
+            unknown = self.call("answer", q, answer="Maybe?")
+            self.assertEqual(unknown["pending"], q["pending"])
+            result = self.call("answer", unknown, answer="Antorcha.")
+            self.assertEqual(result["result"], "pass")
+            self.assertFalse(result["live"])
+            self.assertFalse(result["pending"])
+
     def test_clarification_and_outage_leave_pending(self):
         q = self.ask()
         for verdict, text in (("clarify", "What does tunnel mean?"), (None, "Antorcha.")):
@@ -116,6 +128,61 @@ class LearningLoopTests(unittest.TestCase):
             self.assertEqual(response["pending"], q["pending"])
             self.assertFalse(self.deck())
             q = response
+
+    def test_explanation_timeout_rehearses_without_losing_next_skill(self):
+        for answer in ("antorcha", "Necesito una antorcha"):
+            self.call("answer", self.ask(), answer=answer)
+        with patch.object(self, "model", side_effect=TimeoutError) as down:
+            q = self.call("opportunity", fact="torch")
+            self.assertFalse(q["live"])
+            self.assertEqual(q["mode"], "request")
+            self.assertEqual(down.call_count, 1)
+            result = self.call("answer", q, answer="Necesito una antorcha")
+            self.assertTrue(result["independent"])
+            self.assertEqual(down.call_count, 2)
+        self.assertEqual(result["progress"]["nextMode"], "explain")
+        self.assertEqual(self.ask()["mode"], "explain")
+
+    def test_answer_transport_needs_explicit_consent(self):
+        q = self.ask()
+        for options in ({}, {"assessment": False}):
+            req = dict(v=1, profile=self.profile, session=self.session, id=str(uuid4()),
+                       action="answer", live=True, pending=q["pending"], rev=q["rev"],
+                       answer="I need help", **options)
+            with patch.dict(os.environ, LEARN_NOW=self.date + "T12:00:00Z"):
+                result = run(req, self.root, self.bank, transport=self.model)
+            self.assertEqual(result["pending"], q["pending"])
+            self.assertFalse(result["live"])
+            self.assertEqual(len(self.calls), 1)
+
+    def test_interrupted_legacy_answer_cannot_be_forwarded_on_retry(self):
+        q = self.ask()
+        words = {w["id"]: w for w in json.loads(self.bank.read_text("utf-8"))}
+        with patch.dict(os.environ, LEARN_NOW=self.date + "T12:00:00Z"):
+            old = Lesson(self.root / self.profile, words, time.time()*1000 + 30000)
+            old.write(["answer", "--", "private prior response"])
+            self.assertEqual(old.data["stage"], "assessment")
+        self.session = str(uuid4())
+        resumed = self.call("sync")
+        self.assertEqual(q["pending"], resumed["pending"])
+        reply = self.call("answer", resumed, answer="Antorcha.", exposed=True)
+        self.assertEqual(self.calls[-1]["response"], "Antorcha.")
+        self.assertNotIn("private prior response", str(self.calls))
+        self.assertFalse(reply["independent"])
+        self.assertEqual(reply["result"], "pass")
+        with patch.dict(os.environ, LEARN_NOW=self.date + "T12:00:00Z"):
+            old.refresh()
+        self.assertEqual(old.attempts[-1]["response"], "Antorcha.")
+
+    def test_response_and_grade_commit_together(self):
+        q = self.ask()
+        result = self.call("answer", q, answer="Es una antorcha.")
+        self.assertEqual(result["rev"], q["rev"] + 1)
+        words = {w["id"]: w for w in json.loads(self.bank.read_text("utf-8"))}
+        with patch.dict(os.environ, LEARN_NOW=self.date + "T12:00:00Z"):
+            lesson = Lesson(self.root / self.profile, words, time.time()*1000 + 30000)
+        self.assertEqual(lesson.attempts[-1]["response"], "Es una antorcha.")
+        self.assertEqual(lesson.attempts[-1]["result"], "pass")
 
     def test_partial_is_not_independent_mastery(self):
         q = self.ask()

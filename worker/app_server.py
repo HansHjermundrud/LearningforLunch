@@ -54,6 +54,7 @@ class _Session:
         self.directory = directory
         self.thread = None
         self.seq = 0
+        self.completed = 0
 
     def send(self, data):
         encoded = json.dumps(data, ensure_ascii=False, allow_nan=False).encode("utf-8")
@@ -232,6 +233,10 @@ class AppServer:
             end = min(deadline / 1000, time.time() + 45)
             if end <= time.time():
                 return None
+            # LRL supplies the current evidence on every call. Bound the lifetime
+            # of the model context independently of the duration of the world.
+            if self.session is not None and self.session.completed >= 32:
+                self.close()
             if self.session is None:
                 self.status = "connecting"
                 self.session = self._connect()
@@ -255,6 +260,7 @@ class AppServer:
                 self.close()
                 self.status = status if answer is None else "connection_failure"
                 return None
+            session.completed += 1
             self.status = "live"
             return answer
         except (OSError, ValueError, TypeError, queue.Empty, _Failure, subprocess.SubprocessError):

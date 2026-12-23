@@ -2,7 +2,6 @@ package es.vecino;
 
 import java.util.*;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.client.gui.screen.Screen;
 import static es.vecino.VecinoClient.*;
 
 final class Antonio {
@@ -18,6 +17,37 @@ final class Antonio {
         new Line("stone","stone","He picado piedra","I mined stone")
     };
     private static final ArrayList<Line> history=new ArrayList<>();
+    private static final LinkedHashSet<Line> removed=new LinkedHashSet<>();
+    static boolean hidden(String word){
+        if(!word.isBlank())for(var line:removed)if(word.equals(line.word()))return true;
+        return false;
+    }
+    static boolean revealsAnswer(String word,String text){
+        if(!lesson.pending())return false;
+        String pending=lesson.state.word();
+        if(word.equals(pending))return true;
+        var target=Vecino.words.get(pending);
+        return target!=null && Pacing.reveals(text,target.es());
+    }
+    static boolean eligibleExample(String id){
+        var word=Vecino.words.get(id);
+        return word!=null && !hidden(id) && !revealsAnswer(id,word.example());
+    }
+    static boolean canUndo(){return !removed.isEmpty();}
+    static void removeCard(Line line){
+        if(lesson.pending() || lesson.busy || !history.remove(line))return;
+        removed.add(line);
+        history.removeIf(other->hidden(other.word()));
+        if(practice!=null && hidden(practice.word()))practice=null;
+        if(queued!=null && hidden(queued.word()))queued=null;
+        if(!line.word().isBlank() && line.word().equals(captionTarget))dismiss();
+    }
+    static void undoCard(){
+        if(lesson.pending() || lesson.busy || removed.isEmpty())return;
+        var line=removed.getLast();
+        removed.remove(line);
+        remember(line);
+    }
     static String voiceStatus="Voice untested";
     static String progress="", lastFeedback="";
     private static net.minecraft.client.resource.language.TranslationStorage spanish;
@@ -29,7 +59,7 @@ final class Antonio {
     private static String queuedId;
     private static final Map<String,Integer> encounters=new HashMap<>();
     private static void consider(String id,Line line,int tier,boolean quiz){
-        if(lesson.pending() && line.word().equals(lesson.state.word()))return;
+        if(hidden(line.word()) || revealsAnswer(line.word(),line.es()))return;
         int score=Pacing.relevance(teachingLevel(),tier,lesson.level(line.word()),
                 lesson.state.priorityWords().indexOf(line.word()),lesson.state.due().contains(line.word()),
                 ticks-taught.getOrDefault(line.word(),-100000),opts.frequency);
@@ -63,6 +93,7 @@ final class Antonio {
     }
     private static String inFlight="";
     private static boolean obsolete;
+    static boolean syncFailed;
     private static Line queued,practice;
     private static boolean followUp;
     private static String displayed="";
@@ -109,7 +140,7 @@ final class Antonio {
         hudSpeech=false;
         suspended=deaths=0;
         respawning=false;
-        context.reset(); inFlight=""; obsolete=false;
+        context.reset(); inFlight=""; obsolete=syncFailed=false;
         Lessons.stopSpeech();
         ticks=safe=askAt=expires=combatUntil=resumeTicks=0;
         lastTopic=lastCraft=-12000;
@@ -118,6 +149,7 @@ final class Antonio {
         dismissed=false;
         queued=practice=null; followUp=false;
         history.clear();
+        removed.clear();
         lastFeedback=progress=displayed="";
         voiceStatus="Voice untested";
     }
@@ -133,6 +165,8 @@ final class Antonio {
         return new Line("craft",word==null?"":word.id(),es,english,id.toString());
     }
     private static void remember(Line line){
+        if(removed.contains(line) || hidden(line.word()))return;
+        history.remove(line);
         history.addFirst(line);
         if(history.size()>5)history.removeLast();
     }
@@ -143,12 +177,9 @@ final class Antonio {
         String target="";
         for(var item=context.nextCraft();item!=null;item=context.nextCraft()){
             var line=craftLine(client,item);
-            if(lesson.pending() && line.word().equals(lesson.state.word())){
-                pairs.add(line.en()+" · Try your open question");
-                continue;
-            }
-            remember(line);
+            if(removed.contains(line) || hidden(line.word()) || revealsAnswer(line.word(),line.es()))continue;
             if(++count>3)continue;
+            remember(line);
             pairs.add(line.en()+" → "+line.es());
             spoken.add(line.es());
             if(line.word().isEmpty())continue;
@@ -182,6 +213,7 @@ final class Antonio {
         }
     }
     static String statusLine(){
+        if(syncFailed && !dismissed)return lesson.busy?"Checking saved lesson…":"Lesson offline · ["+answer.getBoundKeyLocalizedText().getString()+"] Retry";
         if(dismissed || opts.frequency==0 || safe<5)return "";
         if(lesson.busy && !inFlight.isEmpty() && !obsolete && ticks-started>=30)return "Antonio is thinking…";
         if(resumeTicks>0 && lesson.pending())return "["+answer.getBoundKeyLocalizedText().getString()+"] Resume";
@@ -207,27 +239,31 @@ final class Antonio {
     }
     static void practiceNow(String target){
         if(lesson.busy || danger(MinecraftClient.getInstance()))return;
+        if(syncFailed){sync(false);return;}
         if(lesson.pending()){focus();return;}
+        if(!Vecino.words.containsKey(target) || hidden(target))return;
         practice=queued=null;
         followUp=false;
         MinecraftClient.getInstance().setScreen(null);
         show("think","Preparing a question…");
         send("opportunity",target,"","practice");
     }
-    static Screen card(){return new PhraseCard(List.copyOf(history));}
+    static PhraseCard card(){return new PhraseCard(List.copyOf(history));}
     static String question(){
         var q=lesson.state.question();
         return q==null || q.isBlank()?lesson.state.message():q;
     }
     static boolean canAdvance(){
-        return remaining>0 && pose.equals("yes") && followUp && practice!=null && !lesson.busy
-                && opts.codex && opts.assessment && !lesson.recent(practice.word());
+        return remaining>0 && pose.equals("yes") && followUp && practice!=null && !lesson.busy && !lesson.pending()
+                && opts.codex && opts.assessment && lesson.calls+2<=opts.budget && !lesson.recent(practice.word());
     }
     static boolean canPracticeCaption(){
         return remaining>0 && !captionTarget.isBlank() && !lesson.pending() && !lesson.busy && !opts.saveFailed;
     }
     static void respond(){
-        if(canAdvance()){
+        if(syncFailed){
+            if(!lesson.busy)sync(false);
+        }else if(canAdvance()){
             // The player chose to continue early. Keep the next question on the HUD.
             dismiss();
             askAt=ticks;
@@ -271,6 +307,7 @@ final class Antonio {
         var changes=context.takeChanges();
         // A second action during model latency must not cancel the first question.
         // Dismissal, danger and world changes still cancel explicitly.
+        if(syncFailed){context.clearCrafts();return true;}
         if(Pacing.canQueue(ticks-lastTopic,opts.frequency) && inFlight.isEmpty() && practice==null){
             if(!fact.isEmpty())for(var line:lines)if(line.fact().equals(fact))consider(fact,line,0,true);
             for(var entry:changes)
@@ -292,20 +329,21 @@ final class Antonio {
         if(++safe<5 || lesson.busy)return true;
         if(remaining>0)return true;
         if(resumeTicks>0)resumeTicks--;
+        if(lesson.pending())practice=null;
         if(lesson.pending() && !displayed.equals(lesson.state.pending())){
             queued=practice=null;
             displayed=lesson.state.pending();
             lastTopic=ticks;
             dismissed=false;
             resumeTicks=600;
-            String source=skill(lesson.state.mode())+(lesson.state.live()?" · Live Codex":" · Offline");
+            String source=skill(lesson.state.mode())+" · "+(lesson.state.live()?"Live Codex":opts.codex && !lesson.status.equals("live")?status():"Offline");
             show("listen",question(),source);
             narrate(question());
             return true;
         }
         if(practice!=null && followUp && (!opts.codex || !opts.assessment || lesson.calls+2>opts.budget))
             practice=null;
-        if(!lesson.pending() && practice!=null && ticks>=askAt && (followUp || !lesson.recent(practice.word()))){
+        if(!lesson.pending() && practice!=null && ticks>=askAt && !lesson.recent(practice.word())){
             var target=practice;practice=null;
             send("opportunity",target.word(),"",target.fact());
             return true;
@@ -314,6 +352,7 @@ final class Antonio {
         if(ticks-lastCraft>=Math.min(900,opts.frequency) && firstCraft(c))return true;
         if(queued!=null && ticks-lastTopic>=opts.frequency && ticks-lastCraft>=Math.min(600,opts.frequency)){
             var line=queued;queued=null;
+            if(hidden(line.word()) || revealsAnswer(line.word(),line.es()))return false;
             lastTopic=ticks;
             taught.put(line.word(),ticks);
             boolean exercise=queuedQuiz && !lesson.pending();
@@ -343,11 +382,58 @@ final class Antonio {
         if(remaining==0 && !lesson.pending() && Advancements.tryShow())return true;
         return remaining>0 || practice!=null || queued!=null;
     }
+    // A request can fail after a durable write. Read back once, never repeat the action.
+    private static void recover(MinecraftClient c,Lessons active){
+        active.busy=true;
+        syncFailed=true;
+        queued=practice=null;
+        followUp=false;
+        var server=c.getServer();
+        if(c.currentScreen instanceof AnswerScreen screen)screen.feedback="Checking saved lesson…";
+        java.util.concurrent.CompletableFuture.delayedExecutor(2,java.util.concurrent.TimeUnit.SECONDS)
+                .execute(()->c.execute(()->{
+                    if(active==lesson && server==c.getServer())sync(false);
+                }));
+    }
+    static void sync(boolean retry){
+        var c=MinecraftClient.getInstance();
+        var server=c.getServer();
+        var active=lesson;
+        active.busy=true;
+        active.request("sync","","",opts.threshold).whenComplete((reply,error)->c.execute(()->{
+            if(active!=lesson || server!=c.getServer())return;
+            active.busy=false;
+            if(error!=null || reply==null){
+                if(retry){recover(c,active);return;}
+                syncFailed=true;
+                dismissed=false;
+                if(c.currentScreen instanceof AnswerScreen)c.setScreen(null);
+                return;
+            }
+            boolean recovered=syncFailed;
+            syncFailed=false;
+            active.state=reply;
+            progress=summary(reply.progress());
+            if(!recovered)return;
+            displayed="";
+            if(c.currentScreen instanceof AnswerScreen){
+                if(active.pending() && !danger(c)){
+                    displayed=reply.pending();
+                    focus();
+                    return;
+                }
+                c.setScreen(null);
+            }
+            if(!active.pending() && !opts.quiet && !danger(c) && c.currentScreen==null)
+                show("ready","Lesson synced",progress);
+        }));
+    }
     static void send(String action,String word,String response){
         send(action,word,response,"");
     }
     private static void send(String action,String word,String response,String fact){
         if(lesson.busy || opts.saveFailed)return;
+        if(syncFailed){sync(false);return;}
         if(action.equals("chat") && (lesson.pending() || !chatUnavailable().isEmpty()))return;
         var active=lesson;
         var c=MinecraftClient.getInstance();
@@ -363,9 +449,9 @@ final class Antonio {
             active.busy=false;
             if(active!=lesson || c.getServer()!=server || rev!=active.state.rev())return;
             inFlight="";
-            if(error!=null){
-                if(c.currentScreen instanceof AnswerScreen s)s.feedback="Offline. Reopen the world to sync.";
-                else if(!opts.quiet && !danger(c))show("sorry","Lesson unavailable. Reopen the world to sync.");
+            if(error!=null || reply==null){
+                if(fact.equals("practice") && !followUp)dismiss();
+                recover(c,active);
                 return;
             }
             if(action.equals("chat")){
@@ -397,7 +483,7 @@ final class Antonio {
                 narrate(question());
                 return;
             }
-            if(fact.equals("practice") && !active.pending() && reply.message().isBlank()
+            if(fact.equals("practice") && !followUp && !active.pending() && reply.message().isBlank()
                     && c.currentScreen==null && !opts.quiet && !danger(c)){
                 // Keep voluntary practice usable when a live explanation cannot be graded.
                 send("ask",word,"");
@@ -415,7 +501,7 @@ final class Antonio {
             }
             if(transfer && !active.pending() && !opts.quiet && !danger(c) && !reply.result().isBlank()){
                 var entry=Vecino.words.get(before);
-                if(entry!=null && !"review".equals(reply.progress().nextMode())){
+                if(entry!=null && !hidden(before) && !"review".equals(reply.progress().nextMode())){
                     practice=new Line("practice",before,entry.es(),entry.en());
                     followUp=true;
                     // After a correction, let the revealed answer age out of the help window.
@@ -502,7 +588,7 @@ final class Antonio {
         int id=++speechId;
         TutorMusic.speech(id,true);
         voiceStatus="Testing voice...";
-        Lessons.invoke("voice",Map.of("action","speak","line",phrase,"emotion",tone,"speed",speed,"volume",opts.volume))
+        Lessons.voice(Map.of("action","speak","line",phrase,"emotion",tone,"speed",speed,"volume",opts.volume))
             .whenComplete((r,e)->MinecraftClient.getInstance().execute(()->{
                 TutorMusic.speech(id,false);
                 if(active!=lesson || speechId!=id)return;

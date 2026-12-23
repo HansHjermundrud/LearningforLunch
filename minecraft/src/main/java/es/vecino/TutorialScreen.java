@@ -79,7 +79,7 @@ final class TutorialScreen extends Screen {
             line(draw,-79,"Hi, I'm Antonio. Let's play together.",white);
             line(draw,-60,"Chop wood or craft something. I'll teach you",mint);
             line(draw,-48,"a phrase, then ask you to try it. Take your time.",mint);
-            line(draw,-28,key(answer)+"Type an answer or resume a question.",white);
+            line(draw,-28,key(answer)+"Practice this word or answer a question.",white);
             line(draw,-15,key(phrases)+"Feedback and practice.   "+key(replay)+"Replay voice.",white);
             line(draw,-2,key(later)+"Hide a message.   "+key(quiet)+"Quiet mode.",white);
             line(draw,18,opts.hints?"Mistakes are fine. Ask for a hint if stuck.":"Mistakes are fine. You can turn hints on.",mint);

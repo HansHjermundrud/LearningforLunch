@@ -104,4 +104,3 @@ class ExtendedSession(unittest.TestCase):
         self.assertEqual(skills, {"name", "request", "explain"})
         self.assertEqual(levels, {"gentle", "steady", "challenge"})
         self.assertEqual(turn("sync")["progress"]["attempts"], 21)
-

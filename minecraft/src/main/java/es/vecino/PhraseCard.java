@@ -78,7 +78,7 @@ final class PhraseCard extends Screen {
     }
     private void drawPhrase(DrawContext d,int cx,int cy){
         if(lesson.pending() || lines.isEmpty()){
-            String hint=lesson.pending()?"Resume when you're ready":"Practice earns progress. Chat is ungraded.";
+            String hint=lesson.pending()?"Resume when you're ready":Antonio.canUndo()?"Card removed. Undo to restore.":"Practice earns progress. Chat is ungraded.";
             d.drawCenteredTextWithShadow(textRenderer,hint,cx,cy,0xfff8ea);
             return;
         }
@@ -114,48 +114,67 @@ final class PhraseCard extends Screen {
         }
         m.pop();
     }
+    // Leave the vanilla movement tutorial clear of the visit counter.
+    private int centerY(){return Math.min(height-105,Math.max(132,height/2));}
     @Override public boolean shouldPause(){return false;}
     @Override protected void init(){
         var binding=net.minecraft.client.util.InputUtil.fromTranslationKey(phrases.getBoundKeyTranslationKey());
         openingPress=binding.getCategory()==net.minecraft.client.util.InputUtil.Type.KEYSYM
                 && binding.getCode()>=0 && GLFW.glfwGetKey(client.getWindow().getHandle(),binding.getCode())==GLFW.GLFW_PRESS;
         talk=addDrawableChild(ButtonWidget.builder(Text.literal("Ask Antonio"),button->Antonio.focus())
-                .dimensions(width/2-130,height/2+53,128,20).build());
+                .dimensions(width/2-130,centerY()+53,128,20).build());
         practice=addDrawableChild(ButtonWidget.builder(Text.literal("Practice now"),button->Antonio.practiceNow(target()))
-                .dimensions(width/2+2,height/2+53,128,20).build());
+                .dimensions(width/2+2,centerY()+53,128,20).build());
+        practice.active=!lesson.pending() && !target().isEmpty();
         repeat=addDrawableChild(ButtonWidget.builder(Text.literal("Replay last"),button->Antonio.replayLast())
-                .dimensions(width/2-130,height/2+78,128,20).build());
+                .dimensions(width/2-130,centerY()+78,128,20).build());
         repeat.active=Antonio.canReplay();
         if(!Antonio.lastFeedback.isBlank() && !lesson.pending()){
             addDrawableChild(ButtonWidget.builder(Text.literal("Read feedback"),button->{
                 if(!lesson.pending())client.setScreen(new FeedbackScreen(this,Antonio.lastFeedback));
-            }).dimensions(width/2+2,height/2+78,128,20).build());
+            }).dimensions(width/2+2,centerY()+78,128,20).build());
         }
+        var remove=addDrawableChild(ButtonWidget.builder(Text.literal("Remove"),button->{
+            if(lesson.pending() || lesson.busy || lines.isEmpty())return;
+            Antonio.removeCard(lines.get(index));
+            client.setScreen(Antonio.card());
+        }).dimensions(width/2+17,centerY()+30,62,20).build());
+        remove.active=!lines.isEmpty() && !lesson.pending() && !lesson.busy;
+        var undo=addDrawableChild(ButtonWidget.builder(Text.literal("Undo"),button->{
+            Antonio.undoCard();
+            client.setScreen(Antonio.card());
+        }).dimensions(width/2+81,centerY()+30,49,20).build());
+        undo.active=Antonio.canUndo() && !lesson.pending() && !lesson.busy;
         for(int i=0;i<2;i++){
             int speed=i==0?speechSpeed():-3;
             var b=ButtonWidget.builder(Text.literal(i==0?"Replay phrase":"Slow"),
                     button->Antonio.speak(lines.get(index),speed))
-                    .dimensions(width/2-130+i*132,height/2+30,128,20).build();
+                    .dimensions(width/2-130+i*95,centerY()+30,i==0?93:50,20).build();
             b.active=!lines.isEmpty() && !lesson.pending() && opts.voice && !opts.quiet && opts.volume>0;
             addDrawableChild(b);
         }
     }
+    private static boolean available(String id){
+        return Vecino.words.containsKey(id) && !Antonio.hidden(id);
+    }
     private String target(){
-        if(!lines.isEmpty() && !lines.get(index).word().isBlank())return lines.get(index).word();
-        if(!lesson.state.due().isEmpty())return lesson.state.due().getFirst();
-        if(!lesson.state.priorityWords().isEmpty())return lesson.state.priorityWords().getFirst();
+        if(!lines.isEmpty()){
+            String selected=lines.get(index).word();
+            return available(selected)?selected:"";
+        }
+        for(String id:lesson.state.due())if(available(id))return id;
+        for(String id:lesson.state.priorityWords())if(available(id))return id;
         var p=lesson.state.progress();
-        if(p.attempts()>0 && !p.nextMode().equals("review"))return p.lastWord();
-        for(String id:List.of("wood","torch","stone","bread","chest"))
-            if(lesson.level(id)==0)return id;
-        for(String id:Vecino.words.keySet())if(lesson.level(id)==0)return id;
-        return "wood";
+        if(p.attempts()>0 && !p.nextMode().equals("review") && available(p.lastWord()))return p.lastWord();
+        for(String id:Vecino.words.keySet())if(available(id) && lesson.level(id)==0)return id;
+        for(String id:Vecino.words.keySet())if(available(id))return id;
+        return "";
     }
     @Override public void tick(){
         if(lesson==null || client.player==null || !client.player.isAlive()){close();return;}
         repeat.active=Antonio.canReplay();
         talk.active=!lesson.busy && !Antonio.danger(client);
-        practice.active=talk.active && !lesson.pending();
+        practice.active=talk.active && !lesson.pending() && !target().isEmpty();
         talk.setMessage(Text.literal(lesson.pending()?"Resume question":"Ask Antonio"));
         if(lesson.pending())for(var child:children())if(child instanceof ButtonWidget b && b!=talk && b!=repeat)b.active=false;
     }
@@ -174,7 +193,7 @@ final class PhraseCard extends Screen {
         return super.keyPressed(key,scan,mods);
     }
     @Override public void render(DrawContext d,int x,int y,float delta){
-        int cx=width/2,cy=height/2;
+        int cx=width/2,cy=centerY();
         var p=lesson.state.progress();
         d.fill(cx-142,cy-105,cx+142,cy+103,0xfa142326);
         String level=switch(teachingLevel()){case "gentle" -> "Beginner"; case "challenge" -> "Advanced"; default -> "Intermediate";};
@@ -193,8 +212,13 @@ final class PhraseCard extends Screen {
         String summary=Antonio.progress.isBlank()?"Start with one word. Then use it.":Antonio.progress;
         d.drawCenteredTextWithShadow(textRenderer,textRenderer.trimToWidth(summary,258),cx,cy-49,0x9ee3d4);
         var entry=Vecino.words.get(lesson.pending()?lesson.state.word():target());
+        if(entry!=null)drawStep(d,cx,cy,entry,p);
+        drawPhrase(d,cx,cy);
+        for(var child:children())if(child instanceof ButtonWidget b)b.render(d,x,y,delta);
+    }
+    private void drawStep(DrawContext d,int cx,int cy,Vecino.Word entry,Lessons.Progress p){
         String step=lesson.pending()?"Resume · "+Antonio.skill(lesson.state.mode()):
-                !lesson.state.due().isEmpty()?"Review":entry.id().equals(p.lastWord())?
+                lesson.state.due().contains(entry.id())?"Review":entry.id().equals(p.lastWord())?
                 Antonio.skill(p.nextMode()):"Recall";
         d.drawCenteredTextWithShadow(textRenderer,textRenderer.trimToWidth(step+" · "+entry.en(),170),cx,cy-35,0xffce76);
         if(entry.id().equals(p.lastWord())){
@@ -209,7 +233,5 @@ final class PhraseCard extends Screen {
                 d.fill(x0,cy-24,x0+36,cy-22,i<completed?0xff7cf2bc:0xff426064);
             }
         }
-        drawPhrase(d,cx,cy);
-        for(var child:children())if(child instanceof ButtonWidget b)b.render(d,x,y,delta);
     }
 }

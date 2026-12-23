@@ -1,6 +1,8 @@
-"""Verify semantic assessment, persistence and transfer on a disposable profile."""
+"""Verify a packaged JAR offline, or run the launcher's opt-in live lesson probe."""
+import argparse
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import time
@@ -10,15 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if __name__ == "__main__":
     sys.path.insert(0, str(ROOT))
 
-from worker.app_server import AppServer
-from worker.codex_tutor import installation
-from worker.worker import run
-
 BANK = ROOT / "minecraft/src/main/resources/assets/vecino/words.json"
 
 
 def verify(server, folder):
-    base = dict(v=1, profile=str(uuid4()), session=str(uuid4()), live=True)
+    from worker.worker import run
+
+    base = dict(v=1, profile=str(uuid4()), session=str(uuid4()), live=True, assessment=True)
     report = dict(status="failed", turns=0)
 
     def send(fields, instruction, context, deadline):
@@ -54,6 +54,16 @@ def verify(server, folder):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--jar", type=Path, help="Verify the embedded LFL bridge without contacting Codex")
+    args = parser.parse_args()
+    if args.jar is not None:
+        return subprocess.run([sys.executable, "-I", "-B", "-X", "utf8",
+                               str(ROOT / "minecraft/verify_package.py"), str(args.jar.resolve())]).returncode
+
+    from worker.app_server import AppServer
+    from worker.codex_tutor import installation
+
     binary, env = installation()
     report = dict(status="offline")
     if binary:

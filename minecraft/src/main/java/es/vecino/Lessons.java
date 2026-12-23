@@ -13,6 +13,8 @@ final class Lessons {
     static final Path home = FabricLoader.getInstance().getGameDir().resolve("vecino").toAbsolutePath();
     private static final ExecutorService queue = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().daemon().name("Vecino lessons").factory());
+    // Pipe reads can block until the child exits. Do not occupy the game's common pool.
+    private static final ExecutorService readers = Executors.newVirtualThreadPerTaskExecutor();
     private static final ExecutorService audio = Executors.newSingleThreadExecutor(
             Thread.ofPlatform().daemon().name("Antonio voice").factory());
     // Only the audio thread owns the warm voice worker. New lines wait their
@@ -71,12 +73,14 @@ final class Lessons {
     private volatile boolean closed;
     private BufferedReader reader;
 
-    private void stopBridge() {
+    private void stopBridge(boolean drain) {
         Process child=bridge;
         if(child!=null && child.isAlive()) {
             try {
                 child.getOutputStream().close();
-                if(child.waitFor(85,TimeUnit.SECONDS)) return;
+                // Give an accepted write time to finish on a normal disconnect.
+                // A failed request has already exceeded its deadline.
+                if(child.waitFor(drain ? 85 : 2,TimeUnit.SECONDS)) return;
             } catch(IOException ignored) {
                 if(!child.isAlive()) return;
             } catch(InterruptedException interrupted) {
@@ -92,7 +96,7 @@ final class Lessons {
         audio.execute(Lessons::closeVoice);
         cancelOpportunity();
         closed=true;
-        CompletableFuture.runAsync(this::stopBridge);
+        CompletableFuture.runAsync(()->stopBridge(true), readers);
     }
     void cancelOpportunity(){
         UUID id=opportunity;
@@ -110,6 +114,28 @@ final class Lessons {
         });
     }
 
+    private static CompletableFuture<String> readReply(BufferedReader stream,int limit){
+        return CompletableFuture.supplyAsync(()->{
+            try {
+                StringBuilder line=new StringBuilder();
+                for(int ch;(ch=stream.read())!=-1;){
+                    if(ch=='\n')return line.toString();
+                    if(line.length()>=limit)throw new IOException("Worker reply too large");
+                    line.append((char)ch);
+                }
+                throw new EOFException("Worker exited before completing its reply");
+            }catch(IOException e){throw new UncheckedIOException(e);}
+        },readers);
+    }
+
+    private static ProcessBuilder worker(Path dir,String script,String... args){
+        String python=System.getenv("VECINO_PYTHON");
+        if(python==null || python.isBlank())python=File.separatorChar=='\\'?"python.exe":"python3";
+        var process=new ProcessBuilder(python,"-I","-B","-X","utf8",dir.resolve("worker").resolve(script).toString());
+        process.command().addAll(List.of(args));
+        return process.directory(dir.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD);
+    }
+
     private CompletableFuture<JsonObject> exchange(Map<String,Object> payload) {
         var opts=VecinoClient.opts;
         payload.put("context",List.copyOf(context));
@@ -121,20 +147,15 @@ final class Lessons {
         UUID id=(UUID)payload.get("id");
         if("opportunity".equals(payload.get("action"))) opportunity=id;
         if(live) status="connecting";
-        // Settings use pretty printing. The bridge requires exactly one line per request.
-        String line=JSON.toJsonTree(payload).toString()+"\n";
         return CompletableFuture.supplyAsync(()->{
             long start=System.nanoTime();
+            boolean unconfirmed=false;
             try {
                 if(closed) throw new CancellationException();
                 if(bridge==null || !bridge.isAlive()) {
                     var dir=unpack();
-                    var python=System.getenv().getOrDefault("VECINO_PYTHON",
-                            File.separatorChar=='\\' ? "python.exe":"python3");
-                    bridge=new ProcessBuilder(python,"-I","-B","-X","utf8",
-                            dir.resolve("worker/bridge.py").toString(),home.resolve("profiles").toString(),
-                            dir.resolve("words.json").toString())
-                            .directory(dir.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+                    bridge=worker(dir,"bridge.py",home.resolve("profiles").toString(),
+                            dir.resolve("words.json").toString()).start();
                     reader=bridge.inputReader(UTF_8);
                 }
                 if(closed) throw new CancellationException();
@@ -143,26 +164,30 @@ final class Lessons {
                         payload.put("action","sync");
                         payload.put("live",false);
                     }
+                    // Time spent waiting behind the previous world is not a model timeout.
+                    payload.put("deadline",System.currentTimeMillis()+(live?80000:18000));
+                    byte[] line=(JSON.toJsonTree(payload)+"\n").getBytes(UTF_8);
+                    if(line.length>16384)throw new IOException("Request too large");
                     var out=bridge.getOutputStream();
-                    out.write((id.equals(cancelled)?JSON.toJsonTree(payload)+"\n":line).getBytes(UTF_8));
+                    out.write(line);
                     out.flush();
+                    unconfirmed=Boolean.TRUE.equals(payload.get("live"));
                 }
-                var input=reader;
-                String result=CompletableFuture.supplyAsync(()->{
-                    try { return input.readLine(); }
-                    catch(IOException e){throw new UncheckedIOException(e);}
-                }).get(live?85:25,TimeUnit.SECONDS);
-                if(closed || result==null || result.length()>65536) throw new IOException();
+                String result=readReply(reader,65536).get(live?85:25,TimeUnit.SECONDS);
+                if(closed)throw new CancellationException();
                 var response=JsonParser.parseString(result).getAsJsonObject();
                 if(!payload.get("id").toString().equals(response.get("id").getAsString())) throw new IOException();
                 if(live) {
                     if(response.get("submitted").getAsBoolean()) calls++;
+                    unconfirmed=false;
                     latencyMs=TimeUnit.NANOSECONDS.toMillis(System.nanoTime()-start);
                     status=response.get("status").getAsString();
                 }
                 return response;
             } catch(Exception e) {
-                stopBridge();
+                // A missing acknowledgement cannot safely refund a possible live turn.
+                if(unconfirmed)calls++;
+                stopBridge(false);
                 bridge=null;
                 status="connection_failure";
                 throw new CompletionException(e);
@@ -193,6 +218,7 @@ final class Lessons {
         Path dir=Files.createTempDirectory(home,"engine-");
         dir.toFile().deleteOnExit();
         for(String name:new String(resource("runtime/index.txt"),UTF_8).lines().toList()) {
+            if(!name.matches("(worker|dashboard|scripts)/[a-z_]+[.]py"))throw new IOException("Invalid runtime entry");
             Path dest=dir.resolve(name).normalize();
             if (!dest.startsWith(dir)) throw new IOException();
             Files.createDirectories(dest.getParent()).toFile().deleteOnExit();
@@ -226,11 +252,9 @@ final class Lessons {
 
     private static void startVoice() throws IOException {
         var dir=unpack();
-        var python=System.getenv().getOrDefault("VECINO_PYTHON",File.separatorChar=='\\'?"python.exe":"python3");
-        var builder=new ProcessBuilder(python,"-I","-B","-X","utf8",
-                dir.resolve("worker/voice.py").toString(),"--serve");
+        var builder=worker(dir,"voice.py","--serve");
         configureVoice(builder);
-        voice=builder.directory(dir.toFile()).redirectError(ProcessBuilder.Redirect.DISCARD).start();
+        voice=builder.start();
         voiceReader=voice.inputReader(UTF_8);
     }
 
@@ -242,11 +266,7 @@ final class Lessons {
             var out=voice.getOutputStream();
             out.write(line.getBytes(UTF_8));
             out.flush();
-            var input=voiceReader;
-            var result=CompletableFuture.supplyAsync(()->{
-                try { return input.readLine(); }
-                catch(IOException e){throw new UncheckedIOException(e);}
-            });
+            var result=readReply(voiceReader,4096);
             long limit=System.nanoTime()+TimeUnit.SECONDS.toNanos(75);
             while(!result.isDone() && ticket==generation.get()){
                 if(System.nanoTime()>=limit)throw new IOException("Voice timeout");
@@ -256,9 +276,7 @@ final class Lessons {
                 closeVoice();
                 return cancelledSpeech();
             }
-            var raw=result.join();
-            if(raw==null || raw.length()>4096)throw new IOException("Missing voice reply");
-            return JsonParser.parseString(raw).getAsJsonObject();
+            return JsonParser.parseString(result.join()).getAsJsonObject();
         } catch(Exception error) {
             closeVoice();
             if(ticket!=generation.get())return cancelledSpeech();
@@ -269,8 +287,7 @@ final class Lessons {
         }
     }
 
-    static CompletableFuture<JsonObject> invoke(String module, Object request) {
-        if(!"voice".equals(module))throw new IllegalArgumentException("Expected voice");
+    static CompletableFuture<JsonObject> voice(Object request) {
         long ticket=generation.get();
         String line=JSON.toJsonTree(request).toString()+"\n";
         return CompletableFuture.supplyAsync(()->play(line,ticket),audio);
@@ -292,11 +309,15 @@ final class Lessons {
         payload.put("model",live?"codex":"off");
         payload.put("live",live);
         payload.put("assessment",assess && live);
-        payload.put("deadline",System.currentTimeMillis()+(live?80000:18000));
         if(o!=null && o.codex && !live && calls>=o.budget) status="usage_limit";
         return exchange(payload).thenApply(obj-> {
             var reply=JSON.fromJson(obj,Reply.class);
-            if(!reply.ok || reply.v!=1 || !id.equals(reply.id)) throw new IllegalStateException();
+            if(!reply.ok || reply.v!=1 || !id.equals(reply.id) || reply.rev<0
+                    || reply.pending==null || reply.word==null || reply.message==null
+                    || reply.levels==null || reply.due==null || reply.result==null
+                    || reply.mode==null || reply.question==null || reply.progress==null
+                    || (!reply.pending.isBlank() && (!words.containsKey(reply.word) || reply.question.isBlank())))
+                throw new IllegalStateException("Incomplete lesson reply");
             return reply;
         });
     }

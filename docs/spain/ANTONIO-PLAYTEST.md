@@ -71,9 +71,11 @@ Set VECINO_VOICE_PYTHON to the full path of that environment's Scripts\python.ex
 
 ## Answer and practise
 
-When Antonio asks, press **R**, type a reply and press Enter. Try a word or a complete sentence. Use Hint if enabled. Escape dismisses the answer screen without grading. R resumes it. With no pending task, R opens **Ask Antonio · Ungraded**. Online chat can help with a translation like “madera = wood” without awarding credit.
+When Antonio asks, press **R**, type a reply and press Enter. Try a word or a complete sentence. Use Hint if enabled. Escape dismisses the answer screen without grading. R resumes it. Choose **I don't know → Show answer** to record a missed check and reveal the answer. **Keep trying** preserves your draft. If an answer has already been saved when the connection fails, Antonio reads back the grade without submitting it again. If that check fails, R retries the sync.
 
-**J** opens progress and stays open until you press J again, dismiss it, or select an action. Choose **Practice now** to earn credit or **Resume question** to continue. The panel shows attempts this visit, reviews due, distinct words tried, correct answers with and without help, and your last saved result. The three segments for the last word track naming it, asking for it and explaining its use. A guided success counts separately. Use the arrow keys to browse recent phrases. **K** toggles quiet mode. Rebind controls under De guiri a vecino.
+When the caption shows **R Practice**, R starts a question on that topic. With no pending task or practice prompt, R opens **Ask Antonio · Ungraded**. Online chat can help with a translation like “madera = wood” without awarding credit.
+
+**J** opens progress and stays open until you press J again, dismiss it, or select an action. Choose **Practice now** to earn credit or **Resume question** to continue. The panel shows attempts this visit, reviews due, distinct words tried, correct answers with and without help, and your last saved result. The three segments for the last word track naming it, asking for it and explaining its use. A guided success counts separately. Use the arrow keys to browse recent phrases and their item pictures. **Remove** hides the word and cancels its automatic practice for this visit. **Undo** brings the card back. Neither operation deletes learning records. **K** toggles quiet mode. Rebind controls under De guiri a vecino.
 
 **H** dismisses the current HUD message. It keeps an unanswered exercise available through R. If H was already taken, bind Dismiss Antonio in Controls. Use **Hide Antonio** on the response screen to hide his portrait there and on the HUD. Messages still appear. **Show Antonio** restores the portrait.
 

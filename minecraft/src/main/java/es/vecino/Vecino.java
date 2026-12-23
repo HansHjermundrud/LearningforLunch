@@ -12,10 +12,10 @@ final class Vecino {
     static final Map<String,Word> words = new LinkedHashMap<>(), items = new HashMap<>();
     static Identifier id(String path) { return Identifier.of("vecino",path); }
     static byte[] resource(String path) throws IOException {
-        try (var stream = Vecino.class.getResourceAsStream("/"+path)) {
-            if (stream == null) throw new FileNotFoundException(path);
-            return stream.readAllBytes();
-        }
+        // Other mods can ship files named runtime/index.txt or worker/bridge.py.
+        // Load executable resources only from this mod's own Fabric container.
+        var mod=net.fabricmc.loader.api.FabricLoader.getInstance().getModContainer("vecino").orElseThrow();
+        return java.nio.file.Files.readAllBytes(mod.findPath(path).orElseThrow(()->new FileNotFoundException(path)));
     }
     static String data(String name) throws IOException {
         return new String(resource("assets/vecino/"+name+".json"), StandardCharsets.UTF_8);

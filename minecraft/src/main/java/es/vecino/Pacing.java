@@ -27,20 +27,38 @@ final class Pacing {
     // interleave repairs, without letting a single held tool monopolize it.
     private final java.util.Set<String> offered=new java.util.HashSet<>();
     private int rounds;
+    private String lastReview="";
+    private boolean reviewedLast;
+    String review(java.util.List<String> due,java.util.function.Predicate<String> eligible){
+        int start=due.indexOf(lastReview)+1;
+        for(int i=0;i<due.size();i++){
+            String id=due.get((start+i)%due.size());
+            if(eligible.test(id))return id;
+        }
+        return "";
+    }
+    void reviewed(String id){lastReview=id;}
+
+    static boolean reveals(String text,String answer){
+        if(answer==null || answer.isBlank())return false;
+        String term=answer.toLowerCase(java.util.Locale.ROOT).replaceFirst("^(el|la|los|las|un|una|unos|unas) +","");
+        return java.util.regex.Pattern.compile("(?<!\\p{L})"+java.util.regex.Pattern.quote(term)+"(?:es|s)?(?!\\p{L})")
+                .matcher(text.toLowerCase(java.util.Locale.ROOT)).find();
+    }
     String topic(java.util.Collection<String> bank, java.util.List<String> priorities,
-                 String held, String pending){
+                 String held, java.util.function.Predicate<String> eligible){
         if(bank.isEmpty())return "";
         for(int pass=0;pass<2;pass++){
             String chosen="";
-            if(rounds%3==0 && bank.contains(held) && !held.equals(pending) && !offered.contains(held))
+            if(rounds%3==0 && bank.contains(held) && !offered.contains(held) && eligible.test(held))
                 chosen=held;
             if(chosen.isEmpty() && rounds%2==0){
                 for(String id:priorities)
-                    if(bank.contains(id) && !id.equals(pending) && !offered.contains(id)){chosen=id;break;}
+                    if(bank.contains(id) && !offered.contains(id) && eligible.test(id)){chosen=id;break;}
             }
             if(chosen.isEmpty()){
                 for(String id:bank)
-                    if(!id.equals(pending) && !offered.contains(id)){chosen=id;break;}
+                    if(!offered.contains(id) && eligible.test(id)){chosen=id;break;}
             }
             if(!chosen.isEmpty()){
                 offered.add(chosen);
@@ -56,7 +74,7 @@ final class Pacing {
         safe=sinceAny=0;
     }
 
-    Prompt tick(boolean quiet,boolean busy,boolean pending,boolean due,boolean familiar,
+    Prompt tick(boolean quiet,boolean busy,boolean due,boolean familiar,
                 int reviewInterval,int exampleInterval){
         if(quiet){
             safe=sinceAny=sinceReview=sinceExample=0;
@@ -66,12 +84,15 @@ final class Pacing {
         sinceReview=plus(sinceReview);
         sinceExample=plus(sinceExample);
         safe=busy?0:plus(safe);
-        if(safe<100 || sinceAny<1200 || pending) return Prompt.NONE;
-        if(reviewInterval>0 && sinceReview>=reviewInterval && due){
+        if(safe<100 || sinceAny<1200) return Prompt.NONE;
+        boolean exampleReady=exampleInterval>0 && sinceExample>=(familiar?exampleInterval:Math.max(2400L,2L*exampleInterval));
+        if(reviewInterval>0 && sinceReview>=reviewInterval && due && !(reviewedLast && exampleReady)){
+            reviewedLast=true;
             sinceReview=sinceAny=0;
             return Prompt.REVIEW;
         }
-        if(exampleInterval>0 && sinceExample>=(familiar?exampleInterval:Math.max(2400L,2L*exampleInterval))){
+        if(exampleReady){
+            reviewedLast=false;
             sinceExample=sinceAny=0;
             return Prompt.EXAMPLE;
         }

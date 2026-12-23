@@ -2,6 +2,12 @@
 
 Windows, Minecraft Java 1.21.1, Fabric Loader 0.16.14, Fabric API 0.116.6, Java 21, Python 3.12 and Codex CLI 0.179.0. Testing used disposable worlds and learner roots. No human gameplay session was observed. The operator ran the initial signed-in desktop checks. Later live client runs were automated under approved Windows permissions.
 
+## December 23 release checks
+
+In a disposable Minecraft 1.21.1 world, the automated client placed a torch, ate bread, opened J, verified both pictures, removed and restored a card, then used R and submitted the Spanish words. The client deliberately ignored a confirmed grade and sent a request using the old revision. It recovered the new revision without adding an attempt. Cancelling the show-answer dialog kept the question open. Confirming it recorded one missed check.
+
+The remapped package test ran the embedded Python bridge for six visits in two disposable worlds with the provider unavailable. The longer progression tests used a simulated Codex transport with the real lesson engine. Windows denied the live Codex process access to its local state in the test environment. Earlier live results below apply to prior builds.
+
 ## December 22 pacing and neural voice
 
 An automated client walked to a naturally generated tree on seed 1 and completed seven authenticated Codex calls. It recalled madera, confused stone with wood, asked a clarification on the retry and completed a polite request. The clarification preserved the pending question and the final answer received assisted credit. The next two questions appeared about 21 and 40 seconds after the preceding questions in this run, including grading, display and generation time. The screenshots without a staged prefix show this session.

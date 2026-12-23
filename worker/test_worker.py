@@ -39,6 +39,32 @@ class WorkerTests(unittest.TestCase):
         state = self.root / self.req["profile"] / "state"
         return json.loads((state / "deck.json").read_text("utf-8"))["cards"]
 
+    def test_upgraded_bank_extends_an_approved_plan_without_losing_progress(self):
+        first = self.call("ask")
+        passed = self.submit(first, "antorcha")
+        prior_cards = self.deck()
+        pending = self.call("ask", rev=passed["rev"])
+        words = json.loads(self.bank.read_text("utf-8"))
+        words.append(dict(id="stone", en="stone", es="piedra", example="Es de piedra."))
+        self.bank.write_text(json.dumps(words), "utf-8")
+        self.req.update(session=str(uuid4()), word="stone")
+        resumed = self.call("opportunity", fact="stone", rev=pending["rev"])
+        self.assertEqual(resumed["pending"], pending["pending"])
+        self.assertEqual(resumed["rev"], pending["rev"])
+        self.assertEqual(self.deck(), prior_cards)
+        previous = self.submit(resumed, "antorcha")
+        before_upgrade = self.deck()
+        new_word = self.call("opportunity", fact="stone", rev=previous["rev"])
+        self.assertEqual(new_word["word"], "stone")
+        self.assertEqual(self.deck(), before_upgrade)
+        result = self.submit(new_word, "piedra")
+        self.assertEqual(result["result"], "pass")
+        self.assertEqual(result["progress"]["attempts"], 3)
+        self.assertEqual(result["progress"]["practiced"], 2)
+        again = self.call("ask", rev=result["rev"])
+        self.assertEqual(again["word"], "stone")
+        self.assertEqual(again["rev"], result["rev"] + 1)
+
     def test_guided_practice_preserves_schedule_and_replays(self):
         import subprocess
         import sys

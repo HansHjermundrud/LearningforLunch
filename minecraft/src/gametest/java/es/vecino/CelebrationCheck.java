@@ -7,6 +7,7 @@ import net.minecraft.client.util.InputUtil;
 import net.minecraft.client.util.ScreenshotRecorder;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
+import net.minecraft.sound.SoundCategory;
 import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
 import net.minecraft.world.GameMode;
@@ -60,6 +61,11 @@ final class CelebrationCheck {
             require(pose.equals("celebrate") && caption.contains("pico de hierro")
                     && caption.contains("iron pickaxe"), "Expected bilingual iron award: " + caption);
             shown = age;
+            if(Boolean.getBoolean("vecino.voiceCheck")){
+                require(TutorMusic.adjust(SoundCategory.MUSIC,1f)==.2f &&
+                        TutorMusic.adjust(SoundCategory.RECORDS,.5f)==.1f &&
+                        TutorMusic.adjust(SoundCategory.HOSTILE,.8f)==.8f,"Unexpected game mix");
+            }
             completed = server.submit(() -> server.getPlayerManager().getPlayer(id).getAdvancementTracker()
                     .getProgress(server.getAdvancementLoader().get(Identifier.ofVanilla("story/iron_tools"))).isDone());
             return;
@@ -76,6 +82,11 @@ final class CelebrationCheck {
         require(remaining == 0, "Dismiss failed or duplicate celebration");
         if (elapsed < 200 || !completed.isDone()) return;
         require(completed.join(), "Vanilla advancement missing");
+        if(Boolean.getBoolean("vecino.voiceCheck")){
+            require(TutorMusic.adjust(SoundCategory.MUSIC,1f)==1f &&
+                    TutorMusic.adjust(SoundCategory.RECORDS,.5f)==.5f, "Music stayed quiet");
+            System.out.println("Music and jukebox gain reduced during narration and restored");
+        }
         System.out.println("Vanilla iron pickaxe award, uninterrupted reading, bilingual celebration and H passed");
         c.world.disconnect();
         c.disconnect();
