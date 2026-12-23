@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 import wave
 
 
@@ -214,6 +215,9 @@ def respond(request):
                 audio = spanish_wav(os.environ.get("VECINO_PIPER_MODEL", ""), line, volume, speed, *tone)
                 with wave.open(io.BytesIO(audio)) as wav:
                     result["rendered"] = any(wav.readframes(wav.getnframes()))
+                    # Keep cancellation testable even when synthesis finishes in a few ticks.
+                    if result["rendered"] and os.environ.get("VECINO_SIMULATE_PLAYBACK") == "1":
+                        time.sleep(wav.getnframes() / wav.getframerate())
                 if not result["rendered"]:
                     result["error"] = "Silent voice sample"
                     return result

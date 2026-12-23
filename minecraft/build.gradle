@@ -130,6 +130,8 @@ tasks.register('verifyPackage', Exec) {
 // Fresh test installation only. Never change a player's options.
 tasks.named('runClientCheck') {
     environment 'VECINO_RENDER_ONLY', '1'
+    if (project.hasProperty('loopCheck') && project.hasProperty('voiceCheck'))
+        environment 'VECINO_SIMULATE_PLAYBACK', '1'
     doFirst {
         def options = file("${clientCheckDir}/options.txt")
         if (project.hasProperty('restartFrom')) {

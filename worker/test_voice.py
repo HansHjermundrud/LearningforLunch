@@ -66,6 +66,12 @@ class SpanishSpeech(unittest.TestCase):
                 result = voice.respond(REQUEST)
                 self.assertEqual(result["rendered"], audible)
                 self.assertFalse(result["spoken"])
+                with patch.dict(os.environ, VECINO_SIMULATE_PLAYBACK="1"), patch.object(voice.time, "sleep") as wait:
+                    voice.respond(REQUEST)
+                    if audible:
+                        wait.assert_called_once_with(100 / 22050)
+                    else:
+                        wait.assert_not_called()
         speak.assert_not_called()
 
     def test_no_implicit_native_library(self):
