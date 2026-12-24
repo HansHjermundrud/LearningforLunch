@@ -56,6 +56,10 @@ Legacy v1 nodes that were `done` become `covered` + `unknown` (evidence was not 
 
 `next-node` selects the first plan node whose prerequisites are all covered and none `needs_repair`. `finish` requires every required node covered with readiness `ready` or `provisional`, every exit criterion passed independently, and no open pending interaction. `stop` ends without recording completion.
 
+## Topic maps
+
+When every required node of a chunk is covered and no node in the topic needs repair, a topic map is owed (`map_owed`): the learner lists the main ideas and their connections from memory before new material. NEXT and the session snapshot say so. `map-show [CHUNK]` prints the teacher's key (the topic `overview` plus the covered nodes and their dependencies); `map-done [CHUNK]` stores `{chunk, ts, response, met, missed}` in `topic.maps`, or `{skipped, reason}` with `--skip --reason`. Only the latest completed chunk is ever owed, because a map covers everything taught so far. A map is ungraded, makes no card and does not block `finish`. The reason: hierarchically organised knowledge improved recall and error correction (Eylon & Reif 1984), and constructing concept maps was associated with larger gains than studying them (g = 0.72 versus 0.43, Schroeder et al. 2018).
+
 ## Attempts and the pending interaction
 
 `ask` writes `topic.pending`:
@@ -123,7 +127,7 @@ Restore: `python3 scripts/state.py restore --list`, then `restore state/backups/
 
 ## Commands
 
-`state.py`: `show [--full]`, `topics`, `validate`, `migrate`, `backup`, `restore`, `history`, `start`, `goal`, `edge`, `pause`, `resume`, `stop`, `finish`, `log-target`, `plan-set`, `plan-show`, `plan-approve`, `node-add`, `node-edit`, `next-node`, `node-done`, `node-shaky`, `readiness`, `scope`, `next`, `checkpoint`, `correction`, `prep-topic`, `prep-node`, `prep-show`, `prep-status`, `source-add`, `source-digest`, `source-show`, `ask`, `pending`, `answer`, `hint`, `record`, `regrade`.
+`state.py`: `show [--full]`, `topics`, `validate`, `migrate`, `backup`, `restore`, `history`, `start`, `goal`, `edge`, `pause`, `resume`, `stop`, `finish`, `log-target`, `plan-set`, `plan-show`, `plan-approve`, `node-add`, `node-edit`, `next-node`, `node-done`, `node-shaky`, `readiness`, `scope`, `next`, `checkpoint`, `correction`, `prep-topic`, `prep-node`, `prep-show`, `prep-status`, `map-show`, `map-done`, `source-add`, `source-digest`, `source-show`, `ask`, `pending`, `answer`, `hint`, `record`, `regrade`.
 
 `srs.py`: `add`, `promote`, `due`, `grade`, `stats`, `list`, `show`, `history`, `forecast`, `suspend`, `unsuspend`, `link`, `replay`, `amend-key`, `invalidate-key`.
 
@@ -144,7 +148,7 @@ Only `result` is required. Omitted `required_*` are inferred from the result; om
 
 ### Prep file shapes
 
-Topic (`prep-topic`): `capability`, `environment`, `chunks [{id,label,nodes}]`, `exit_criteria [{id,text,nodes,checks}]`, `sources [{id,url,title,section,verified}]`. Documents registered with `source-add` are entries `{id, kind: "document", path, role: primary|supplementary, title, pages, page_count, sha256, bytes, added, digested, digest_sha256}`; a later `prep-topic` keeps them even if its `sources` omits them.
+Topic (`prep-topic`): `capability`, `overview {problem, ideas []}`, `environment`, `chunks [{id,label,nodes}]`, `exit_criteria [{id,text,nodes,checks}]`, `sources [{id,url,title,section,verified}]`. Documents registered with `source-add` are entries `{id, kind: "document", path, role: primary|supplementary, title, pages, page_count, sha256, bytes, added, digested, digest_sha256}`; a later `prep-topic` keeps them even if its `sources` omits them.
 
 Node (`prep-node`): `objective`, `why_needed`, `prerequisites`, `motivation`, `outline []`, `claims [{id,kind,text,scope,boundary,sources}]`, `misconceptions [{id,text,repair}]`, `checks [{id,type,role (normal|fresh|transfer|exit|why),load_bearing,review,kind,follows,context,variants [{id,question,code,options,answer,required,accepted,disqualifying,rubric_version}],hints [3],exercise}]`, `code_exercise`, `review_suitability`, `status draft|ready`, `verified`, optional `source_refs [{source,pages,note}]`. A claim's `sources` may carry a locator: `"notes:p14"`.
 

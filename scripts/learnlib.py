@@ -732,6 +732,12 @@ def validate_topic_prep(prep: dict) -> None:
     prep.setdefault("chunks", [])
     prep.setdefault("exit_criteria", [])
     prep.setdefault("sources", [])
+    overview = prep.setdefault("overview", {})
+    if not isinstance(overview, dict) or not isinstance(overview.get("ideas", []), list):
+        raise ValidationError("overview must be an object: {problem, ideas: [text, ...]}")
+    if overview and not (str(overview.get("problem", "")).strip() and overview.get("ideas")
+                         and all(isinstance(i, str) and i.strip() for i in overview["ideas"])):
+        raise ValidationError("overview needs a problem and a non-empty list of ideas (one sentence each)")
     ids = set()
     for s in prep["sources"]:
         if not isinstance(s, dict) or not s.get("id") or not (s.get("url") or s.get("path")):

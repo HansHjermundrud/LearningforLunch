@@ -352,6 +352,50 @@ class TestScheduling(Base):
 
 # --- 8-10. pending interactions -----------------------------------------------------------------
 
+class TestTopicMaps(Base):
+    def setUp(self):
+        super().setUp()
+        self.start_lesson(topic_prep=False)
+        self.state("prep-topic", stdin=json.dumps(dict(
+            TOPIC_PREP, chunks=[{"id": "s1", "nodes": ["n1"]}, {"id": "s2", "nodes": ["n2"]}, {"id": "s3", "nodes": ["n3"]}],
+            overview={"problem": "the network loses data", "ideas": ["everything is packets", "acks reveal loss"]})))
+
+    def test_map_is_owed_once_per_finished_chunk(self):
+        self.assertNotIn("Topic map", self.state("next-node").stdout)
+        self.state("node-done", "n1", "landed")
+        self.assertIn("Topic map from memory after chunk s1", self.topic()["next"])
+        self.assertIn("Teach n2", self.topic()["next"])  # the map comes first, the next node is still named
+        self.assertIn("Topic map owed after chunk s1", self.state("show").stdout)
+        key = self.state("map-show").stdout
+        self.assertIn("acks reveal loss", key)
+        self.assertNotIn("Packets get lost", key)  # not taught yet
+        self.assertNotEqual(self.state("map-done", stdin="{}", expect=None).returncode, 0)
+        self.state("map-done", stdin=json.dumps({"response": "packets", "met": ["everything is packets"], "missed": ["acks reveal loss"]}))
+        self.assertTrue(self.topic()["next"].startswith("Teach n2"))
+        self.assertNotIn("Topic map owed", self.state("show").stdout)
+        self.state("node-done", "n2", "landed")
+        self.assertIn("look for these first): acks reveal loss", self.state("map-show").stdout)
+
+    def test_older_chunks_are_not_owed_separately_and_a_map_can_be_skipped(self):
+        self.state("node-done", "n1", "landed")
+        self.state("node-done", "n2", "landed")
+        self.assertIn("after chunk s2", self.topic()["next"])
+        self.assertNotEqual(self.state("map-done", "--skip", expect=None).returncode, 0)
+        self.state("map-done", "--skip", "--reason", "short on time")
+        self.assertTrue(self.topic()["next"].startswith("Teach n3"))
+
+    def test_repair_comes_before_the_map(self):
+        self.state("node-done", "n1", "landed")
+        self.state("node-shaky", "n2", "confused")
+        self.assertNotIn("Topic map", self.state("next-node").stdout)
+        self.state("node-done", "n2", "repaired")
+        self.assertIn("after chunk s2", self.state("next-node").stdout)
+
+    def test_overview_needs_problem_and_ideas(self):
+        bad = dict(TOPIC_PREP, overview={"problem": "x", "ideas": []})
+        self.assertIn("overview needs", self.state("prep-topic", stdin=json.dumps(bad), expect=None).stderr)
+
+
 class TestPending(Base):
     def test_pending_question_survives_restart_with_same_variant_and_rubric(self):
         self.start_lesson()

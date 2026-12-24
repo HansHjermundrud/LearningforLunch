@@ -14,6 +14,7 @@ Usage (run from the repo root):
   prep-topic < topic.json · prep-node ID < node.json · prep-show ID [--keys] · prep-status
   source-add PATH [--id ID] [--role primary|supplementary] [--title T] [--pages 1-40] · source-digest ID < digest.json
   source-show [ID] [--node N]
+  map-show [CHUNK] · map-done [CHUNK] < map.json | map-done [CHUNK] --skip --reason "..."   (topic map from memory)
   next-node · ask NODE [--why] [--check ID] [--variant ID] [--fresh] [--kind K] [--exit ID] [--adhoc < q.json] [--replace]
   pending [--keys] · answer TEXT|--file F · hint [--level nudge|substep|worked]
   record < result.json   (one call: attempt + readiness + card + next step)
@@ -166,6 +167,12 @@ def _exit_text(topic: dict) -> str:
 
 
 def next_text(topic: dict, slug: str) -> str:
+    owed = map_owed(topic)
+    text = _next_step(topic, slug)
+    return f"Topic map from memory after chunk {owed['id']} (map-show {owed['id']}, then map-done); then: {text}" if owed else text
+
+
+def _next_step(topic: dict, slug: str) -> str:
     info = eligible(topic)
     rec = info["recommended"]
     repairs = info["repairs"]
@@ -332,6 +339,10 @@ def summary_text(state: dict, full: bool = False) -> str:
                     lines.append("  " + _node_line(node))
         elif topic["status"] in ("planning", "teaching"):
             lines.append("Plan: none recorded yet (run plan-set).")
+        owed = map_owed(topic)
+        if owed:
+            lines.append(f"Topic map owed after chunk {owed['id']}: before new material, the learner lists the main ideas "
+                         f"and how they connect, from memory (map-show {owed['id']})")
         pl = pending_line(topic)
         if pl:
             lines.append(pl)
@@ -349,6 +360,23 @@ def summary_text(state: dict, full: bool = False) -> str:
     if state.get("log_target"):
         lines.append(f"Session log target: {L.rel(state['log_target'])}")
     return "\n".join(lines)
+
+
+def chunk_complete(topic: dict, chunk: dict) -> bool:
+    by_id = {n["id"]: n for n in _nodes(topic)}
+    required = [by_id[i] for i in chunk.get("nodes", []) if i in by_id and by_id[i].get("required", True)]
+    return bool(required) and all(n.get("coverage") == "covered" for n in required)
+
+
+def map_owed(topic: dict) -> dict | None:
+    """The latest completed chunk, if no topic map was drawn since. A map covers everything taught
+    so far, so an older chunk without one is never owed separately. An open repair comes first."""
+    if any(n.get("readiness") == "needs_repair" for n in _nodes(topic)):
+        return None
+    done = [ch for ch in topic.get("prep", {}).get("chunks", []) if chunk_complete(topic, ch)]
+    if not done or done[-1]["id"] in {m.get("chunk") for m in topic.get("maps", [])}:
+        return None
+    return done[-1]
 
 
 def current_chunk(topic: dict) -> dict | None:
@@ -937,6 +965,9 @@ def cmd_prep_topic(args):
             unknown = [i for i in x.get("nodes", []) if i not in ids]
             if unknown:
                 raise L.ValidationError(f"exit criterion {x['id']} names unknown nodes {unknown}")
+        if not data["overview"]:
+            print("warning: no overview (problem + main ideas); the lesson then starts without the big picture and "
+                  "topic maps are compared with node labels only", file=sys.stderr)
         data.setdefault("verified", L.today())
         # Documents registered with source-add survive a topic re-prep (their digest and hash live here).
         old_docs = {x["id"]: x for x in topic.get("prep", {}).get("sources", []) if x.get("kind") == "document"}
@@ -945,6 +976,65 @@ def cmd_prep_topic(args):
         topic["prep"] = data
         _touch(topic, "prep-topic", f"{len(data['chunks'])} chunks, {len(data['exit_criteria'])} exit criteria, {len(data['sources'])} sources")
         _save(st, f"Topic preparation recorded: {len(data['chunks'])} chunk(s), {len(data['exit_criteria'])} exit criteria, {len(data['sources'])} source(s).")
+
+
+def _map_chunk(topic: dict, chunk_id: str | None) -> dict:
+    chunks = topic.get("prep", {}).get("chunks", [])
+    if chunk_id:
+        chunk = next((c for c in chunks if c["id"] == chunk_id), None)
+        if chunk is None:
+            raise L.LearnError(f"no chunk {chunk_id!r}; known: {[c['id'] for c in chunks]}")
+        return chunk
+    owed = map_owed(topic)
+    if owed is None:
+        raise L.LearnError("no topic map is owed; name a chunk to draw one anyway")
+    return owed
+
+
+def cmd_map_show(args):
+    """The teacher's key for a topic map: what the learner's own list is compared with."""
+    _, topic = _topic(L.load_state())
+    chunk = _map_chunk(topic, args.chunk)
+    print(f"Topic map after chunk {chunk['id']} · {topic['title']} (teacher's key; show it only after the learner's own attempt)")
+    overview = topic.get("prep", {}).get("overview") or {}
+    if overview:
+        print(f"Problem the topic solves: {overview['problem']}")
+        print("Main ideas:")
+        for idea in overview["ideas"]:
+            print(f"  - {idea}")
+    covered = {n["id"]: n for n in _nodes(topic) if n.get("coverage") == "covered"}
+    print("Taught so far (node <- builds on):")
+    for n in covered.values():
+        deps = [d for d in n.get("depends", []) if d in covered]
+        print(f"  {n['id']} {n['label']}" + (f"  <- {', '.join(deps)}" if deps else ""))
+    drawn = [m for m in topic.get("maps", []) if not m.get("skipped")]
+    if drawn and drawn[-1].get("missed"):
+        print("Missing from the previous map (look for these first): " + "; ".join(drawn[-1]["missed"]))
+
+
+def cmd_map_done(args):
+    data = {} if args.skip else _stdin_json()
+    if args.skip and not args.reason:
+        raise L.LearnError("--skip needs --reason")
+    if not args.skip and not str(data.get("response", "")).strip():
+        raise L.ValidationError("map-done needs the learner's own map as 'response'")
+    for key in ("met", "missed"):
+        if not isinstance(data.get(key, []), list):
+            raise L.ValidationError(f"{key} must be a list of ideas or connections")
+    with L.Store(write=True) as st:
+        slug, topic = _topic(st.state)
+        chunk = _map_chunk(topic, args.chunk)
+        entry = {"chunk": chunk["id"], "ts": L.ts()}
+        if args.skip:
+            entry.update({"skipped": True, "reason": args.reason})
+            what = f"skipped: {args.reason}"
+        else:
+            entry.update({"response": str(data["response"]).strip()[:2000], "met": data.get("met", []), "missed": data.get("missed", [])})
+            what = f"{len(entry['met'])} idea(s) recalled, {len(entry['missed'])} missing"
+        topic.setdefault("maps", []).append(entry)
+        topic["next"] = next_text(topic, slug)
+        _touch(topic, "map", f"{chunk['id']}: {what}")
+        _save(st, f"Topic map {chunk['id']} {what}.\nNEXT: {topic['next']}")
 
 
 def cmd_prep_node(args):
@@ -1742,6 +1832,8 @@ def main(argv=None):
     p = sub.add_parser("checkpoint"); p.add_argument("text"); p.set_defaults(fn=cmd_checkpoint)
 
     sub.add_parser("prep-topic").set_defaults(fn=cmd_prep_topic)
+    p = sub.add_parser("map-show"); p.add_argument("chunk", nargs="?"); p.set_defaults(fn=cmd_map_show)
+    p = sub.add_parser("map-done"); p.add_argument("chunk", nargs="?"); p.add_argument("--skip", action="store_true"); p.add_argument("--reason"); p.set_defaults(fn=cmd_map_done)
     p = sub.add_parser("prep-node"); p.add_argument("id"); p.set_defaults(fn=cmd_prep_node)
     p = sub.add_parser("prep-show"); p.add_argument("id"); p.add_argument("--keys", action="store_true"); p.set_defaults(fn=cmd_prep_show)
     sub.add_parser("prep-status").set_defaults(fn=cmd_prep_status)
