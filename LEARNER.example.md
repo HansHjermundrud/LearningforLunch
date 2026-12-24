@@ -51,4 +51,5 @@ place to describe how you learn best. Keep it short.
 
 ## Standing notes from past lessons
 
-(The teacher may append one-line observations here, dated, e.g. "2026-09-24: confuses 'axiom' with 'definition'.")
+(At most about 10 recurring patterns, each with the question that targets it, e.g. "Conclusion without the reason: ask
+'why?'". Dated one-line observations go to `state/learner-notes-archive.md` instead, so this list stays short.)

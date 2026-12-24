@@ -104,7 +104,7 @@ These are the three fields to update in the full configuration. Keep `stateDir`,
 cp LEARNER.example.md LEARNER.md
 ```
 
-Edit `LEARNER.md` with your background, current goal, preferred programming languages, and learning preferences. The tutor appends dated standing notes to it as it learns how you learn. Like the configuration, it is gitignored and stays personal.
+Edit `LEARNER.md` with your background, current goal, preferred programming languages, and learning preferences. Its standing notes hold about 10 recurring patterns; the dated observations behind them go to `state/learner-notes-archive.md`, which is not loaded automatically. Like the configuration, it is gitignored and stays personal.
 
 Then launch Claude Code from the project root:
 

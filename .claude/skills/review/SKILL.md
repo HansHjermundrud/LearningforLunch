@@ -36,7 +36,7 @@ Then one command: `python3 scripts/srs.py grade <id> <q> --kind review --variant
 
 If the learner thinks a grade was too harsh ("make that a 4"), use the `regrade` skill: `python3 scripts/state.py regrade 4 --reason "..."` corrects the last grade and replays the card's schedule.
 
-Never reveal the answer before the learner answers or gives up. If a wrong answer exposes a misconception likely to recur, append one dated line to `LEARNER.md` under "Standing notes". The 0-5 grade is shown; flags, card ids, intervals and scheduling are not.
+Never reveal the answer before the learner answers or gives up. If a wrong answer exposes a misconception likely to recur, append one dated line to `<stateDir>/learner-notes-archive.md` (stateDir from `learn.config.json`; create it if missing). `LEARNER.md` "Standing notes" holds only about 10 recurring patterns: reword one if it no longer fits, add one when the same thing has gone wrong in at least three places, remove one that has gone right several reviews in a row, and tell the learner when you do. The 0-5 grade is shown; flags, card ids, intervals and scheduling are not.
 
 ## Finish
 
