@@ -622,6 +622,48 @@ class TestSrsRules(Base):
         """).stdout
         self.assertEqual(json.loads(out), ["n1/q1", "same packet trace"])
 
+    def test_why_check_becomes_a_card_without_deciding_readiness(self):
+        prep = json.loads(json.dumps(PREP_N1))
+        prep["checks"].insert(0, {"id": "w1", "type": "short", "role": "why", "variants": [
+            {"id": "v1", "question": "A 1 GB file shares a link with a phone call. Why split it into packets?",
+             "answer": "one transfer would block the link", "required": ["the problem", "what goes wrong without it"]}],
+            "hints": ["Who else is waiting?"]})
+        self.start_lesson(prep=False)
+        self.assertNotIn("no big-picture check", self.state("prep-node", "n1", stdin=json.dumps(prep)).stderr)
+        self.state("ask", "n1", "--why")
+        out = self.record({"result": "partial", "required_met": ["the problem"], "required_missed": ["what goes wrong without it"]}).stdout
+        self.assertIn("--why --kind repair", out)
+        n = self.node("n1")
+        self.assertEqual((n["coverage"], n["readiness"]), ("pending", "unknown"))
+        self.state("ask", "n1", "--why", "--kind", "repair")
+        self.assertIn("NEXT: Practical check for n1", self.record({"result": "pass"}).stdout)
+        self.assertEqual(self.node("n1")["coverage"], "pending")
+        card = self.deck_json()["cards"][0]
+        self.assertEqual((card["kind"], card["check"]), ("why", "n1/w1"))
+        self.assertIn("q1/v1", self.state("ask", "n1").stdout)  # plain ask skips the why check
+        self.record({"result": "pass", "quality": 5})
+        n = self.node("n1")
+        self.assertEqual((n["coverage"], n["readiness"]), ("covered", "ready"))
+
+    def test_why_regrade_leaves_readiness_alone(self):
+        prep = json.loads(json.dumps(PREP_N1))
+        prep["checks"].append({"id": "w1", "type": "short", "role": "why", "variants": [
+            {"id": "v1", "question": "Why packets?", "answer": "sharing", "required": ["sharing"]}]})
+        self.start_lesson(prep=False)
+        self.state("prep-node", "n1", stdin=json.dumps(prep))
+        self.state("ask", "n1", "--why")
+        self.record({"result": "fail"})
+        self.assertIn("NEXT: Practical check for n1", self.state("regrade", "4", "--reason", "covered in other words").stdout)
+        n = self.node("n1")
+        self.assertEqual((n["coverage"], n["readiness"]), ("pending", "unknown"))
+
+    def test_prep_needs_a_practical_check_and_warns_without_a_why(self):
+        self.start_lesson(prep=False)
+        self.assertIn("no big-picture check", self.state("prep-node", "n1", stdin=json.dumps(PREP_N1)).stderr)
+        only_why = dict(PREP_N1, checks=[{"id": "w1", "type": "short", "role": "why", "variants": [
+            {"id": "v1", "question": "Why?", "answer": "a", "required": ["r"]}]}])
+        self.assertIn("practical check", self.state("prep-node", "n1", stdin=json.dumps(only_why), expect=None).stderr)
+
     def test_srs_grade_review_flags_node_retention(self):
         self.start_lesson()
         self.state("ask", "n1")

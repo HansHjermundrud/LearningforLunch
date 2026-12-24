@@ -71,6 +71,7 @@ ASSISTANCE = ("none", "clarify", "nudge", "substep", "worked", "corrected")
 INDEPENDENT_ASSISTANCE = ("none", "clarify")
 RESULTS = ("pass", "partial", "fail", "unknown")
 CHECK_TYPES = ("short", "mcq", "code")
+CHECK_ROLES = ("normal", "fresh", "transfer", "exit", "why")
 CLAIM_KINDS = ("definition", "assumption", "guarantee", "simplification")
 SOURCE_ROLES = ("primary", "supplementary")
 
@@ -668,11 +669,14 @@ def validate_check(c: dict, where: str) -> None:
             raise ValidationError(f"{where}/{c['id']}: duplicate variant id {v['id']}")
         seen.add(v["id"])
     c.setdefault("role", "normal")
-    if c["role"] not in ("normal", "fresh", "transfer", "exit"):
-        raise ValidationError(f"{where}/{c['id']}: role must be normal, fresh, transfer or exit")
-    c.setdefault("load_bearing", c["type"] != "mcq")
+    if c["role"] not in CHECK_ROLES:
+        raise ValidationError(f"{where}/{c['id']}: role must be one of {CHECK_ROLES}")
+    why = c["role"] == "why"
+    if why and c["type"] != "short":
+        raise ValidationError(f"{where}/{c['id']}: a why check is answered in the learner's own words (type short)")
+    c.setdefault("load_bearing", c["type"] != "mcq" and not why)
     c.setdefault("review", c["type"] != "mcq")
-    c.setdefault("kind", "concept")
+    c.setdefault("kind", "why" if why else "concept")
     c.setdefault("hints", [])
     if not isinstance(c["hints"], list):
         raise ValidationError(f"{where}/{c['id']}: hints must be a list")
@@ -705,6 +709,8 @@ def validate_node_prep(prep: dict) -> None:
         if c["id"] in seen:
             raise ValidationError(f"{where}: duplicate check id {c['id']}")
         seen.add(c["id"])
+    if all(c["role"] == "why" for c in checks):
+        raise ValidationError(f"{where}: a why check comes before the practical check; add a practical check too")
     prep.setdefault("version", 1)
     prep.setdefault("status", "draft")
     if prep["status"] not in ("draft", "ready"):

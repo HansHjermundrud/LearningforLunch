@@ -14,7 +14,7 @@ Usage (run from the repo root):
   prep-topic < topic.json · prep-node ID < node.json · prep-show ID [--keys] · prep-status
   source-add PATH [--id ID] [--role primary|supplementary] [--title T] [--pages 1-40] · source-digest ID < digest.json
   source-show [ID] [--node N]
-  next-node · ask NODE [--check ID] [--variant ID] [--fresh] [--kind K] [--exit ID] [--adhoc < q.json] [--replace]
+  next-node · ask NODE [--why] [--check ID] [--variant ID] [--fresh] [--kind K] [--exit ID] [--adhoc < q.json] [--replace]
   pending [--keys] · answer TEXT|--file F · hint [--level nudge|substep|worked]
   record < result.json   (one call: attempt + readiness + card + next step)
   regrade Q --reason "..." [--target ATTEMPT|CARD] [--independent]   (correct the last grade; original kept)
@@ -818,7 +818,7 @@ def cmd_next_node(args):
 
 def _has_independent_pass(topic: dict, node_id: str) -> bool:
     return any(a.get("node") == node_id and a.get("result") == "pass" and a.get("independent", False)
-               and a.get("kind") in ("initial", "exit", "review") for a in topic.get("attempts", []))
+               and a.get("role") != "why" and a.get("kind") in ("initial", "exit", "review") for a in topic.get("attempts", []))
 
 
 def cmd_node_done(args):
@@ -967,6 +967,8 @@ def cmd_prep_node(args):
         missing = sorted({L.split_source_ref(r)[0] for r in cited} - known_sources)
         if missing:
             print(f"warning: claims cite sources not in the topic registry: {missing}", file=sys.stderr)
+        if not any(c["role"] == "why" for c in data["checks"]):
+            print(f"warning: {args.id} has no big-picture check (role \"why\"); add one so the purpose is reviewed too", file=sys.stderr)
         data.setdefault("label", node["label"])
         data["saved"] = L.ts()
         L.write_json(node_prep_path(slug, args.id), data)
@@ -1267,6 +1269,10 @@ def cmd_ask(args):
                 check = next((c for c in checks if c["id"] == args.check), None)
                 if check is None:
                     raise L.LearnError(f"no check {args.check!r}; known: {[c['id'] for c in checks]}")
+            elif args.why:
+                check = next((c for c in checks if c.get("role") == "why"), None)
+                if check is None:
+                    raise L.LearnError(f"{args.node} has no big-picture check (role why); add one with prep-node")
             elif args.fresh:
                 check = next((c for c in checks if c.get("role") == "fresh"), None)
                 if check is None:
@@ -1274,7 +1280,8 @@ def cmd_ask(args):
             else:
                 asked = {a.get("check") for a in attempts if a.get("node") == args.node}
                 check = next((c for c in checks if c.get("role") == "normal" and c["id"] not in asked), None) \
-                    or next((c for c in checks if c.get("role") == "normal"), None) or checks[0]
+                    or next((c for c in checks if c.get("role") == "normal"), None) \
+                    or next((c for c in checks if c.get("role") != "why"), checks[0])
             variant = _pick_variant(check, attempts, args.variant, args.node)
         prior = [a for a in attempts if a.get("check") == check["id"] and a.get("node") == args.node]
         kind = args.kind or ("exit" if exit_id else ("practice" if any(a["ts"][:10] == L.today() for a in prior) else "initial"))
@@ -1468,6 +1475,11 @@ def cmd_record(args):
         }
         if capped:
             attempt["capped"] = capped
+        # A big-picture answer is evidence about purpose. The practical check that follows decides
+        # coverage and readiness, so a why attempt leaves both alone.
+        why_check = check.get("role") == "why"
+        if why_check:
+            attempt["role"] = "why"
         # readiness
         override = data.get("readiness")
         if override:
@@ -1479,19 +1491,19 @@ def cmd_record(args):
         else:
             readiness, why = _derive_readiness(check, variant["id"], result, independent, assistance, missed, attempt["misconception"])
         covered = data.get("covered", True)
-        if covered and attempt["kind"] != "review":
+        if covered and attempt["kind"] != "review" and not why_check:
             node["coverage"] = "covered"
             node.setdefault("covered_at", L.ts())
             node["done_at"] = node.get("done_at") or L.ts()
             node["check"] = check["type"]
         if attempt["kind"] == "review":
             node["retention"] = "demonstrated" if result == "pass" and independent else "needs_review"
-        else:
+        elif not why_check:
             node["readiness"] = readiness
             node["readiness_note"] = why
         if data.get("summary"):
             node["summary"] = data["summary"]
-        elif attempt["kind"] != "review":
+        elif attempt["kind"] != "review" and not why_check:
             node["summary"] = (f"{check['id']}/{variant['id']} {result} q{quality}" + (f", help {assistance}" if assistance != 'none' else "")
                                + (f"; {attempt['misconception']}" if attempt["misconception"] else ""))
         if data.get("revisit"):
@@ -1519,16 +1531,25 @@ def cmd_record(args):
         p["stage"] = "completed"
         p["last_attempt"] = attempt["id"]
         st.state["last_grade"] = {"ts": attempt["ts"], "topic": slug, "attempt": attempt["id"]}
-        topic["next"] = data.get("next") or (
-            f"Repair {p['node']}: {why}" if readiness == "needs_repair" and attempt["kind"] != "review" else next_text(topic, slug))
-        _touch(topic, "record", f"{attempt['id']} {p['node']} {check['id']}/{variant['id']} {result} q{quality} help={assistance} -> {readiness}")
+        if why_check:
+            next_step = (f"Practical check for {p['node']}: ask {p['node']}" if result == "pass" else
+                         f"Big-picture question on {p['node']} not passed yet: one hint, then a simpler re-ask "
+                         f"(ask {p['node']} --why --kind repair)")
+        elif readiness == "needs_repair" and attempt["kind"] != "review":
+            next_step = f"Repair {p['node']}: {why}"
+        else:
+            next_step = next_text(topic, slug)
+        topic["next"] = data.get("next") or next_step
+        _touch(topic, "record", f"{attempt['id']} {p['node']} {check['id']}/{variant['id']} {result} q{quality} help={assistance}"
+               + (" (why)" if why_check else f" -> {readiness}"))
         _save(st, "\n".join([
             f"{attempt['id']}: {p['node']} {check['id']}/{variant['id']} {result}, quality {quality}"
             + (f" (capped: {capped})" if capped else "") + f", help {assistance}",
+            f"{p['node']} big-picture question: coverage and readiness unchanged" if why_check else
             f"{p['node']} readiness -> {node.get('readiness')}" + (f" ({why})" if attempt["kind"] != "review" else f"; retention {node.get('retention')}"),
             card_msg,
             "NEXT: " + topic["next"],
-        ] + ([_next_context(topic, slug)] if readiness != "needs_repair" and _next_context(topic, slug) else [])), op=op)
+        ] + ([_next_context(topic, slug)] if readiness != "needs_repair" and not why_check and _next_context(topic, slug) else [])), op=op)
 
 
 def _attempt_check(topic: dict, slug: str, a: dict) -> dict:
@@ -1638,8 +1659,10 @@ def cmd_regrade(args):
         # node state follows only if no later attempt on the node superseded this one
         node = _find_node(topic, a["node"])
         later = [x for x in attempts[attempts.index(a) + 1:]
-                 if x["node"] == a["node"] and (x["kind"] == "review") == (a["kind"] == "review")]
-        if not later and (q >= 3) != (old_q >= 3):
+                 if x["node"] == a["node"] and (x["kind"] == "review") == (a["kind"] == "review")
+                 and (x.get("role") == "why") == (a.get("role") == "why")]
+        why_check = a.get("role") == "why"
+        if not why_check and not later and (q >= 3) != (old_q >= 3):
             if a["kind"] == "review":
                 node["retention"] = "demonstrated" if result == "pass" and a["independent"] else "needs_review"
                 lines.append(f"{node['id']} retention -> {node['retention']}")
@@ -1655,7 +1678,10 @@ def cmd_regrade(args):
         if not later and str(node.get("summary", "")).startswith(old_summary):
             node["summary"] = f"{a['check']}/{a['variant']} {result} q{q}" + node["summary"][len(old_summary):]
         p = topic.get("pending") or {}
-        if p.get("stage") == "completed" and p.get("last_attempt") == a["id"] and a["kind"] != "review":
+        if why_check and p.get("last_attempt") == a["id"] and result == "pass":
+            topic["next"] = f"Practical check for {a['node']}: ask {a['node']}"
+            lines.append("NEXT: " + topic["next"])
+        elif not why_check and p.get("stage") == "completed" and p.get("last_attempt") == a["id"] and a["kind"] != "review":
             topic["next"] = (f"Repair {a['node']}: {node.get('readiness_note', '')}" if node.get("readiness") == "needs_repair"
                              else next_text(topic, slug))
             lines.append("NEXT: " + topic["next"])
@@ -1724,7 +1750,7 @@ def main(argv=None):
     p = sub.add_parser("source-digest"); p.add_argument("id"); p.set_defaults(fn=cmd_source_digest)
     p = sub.add_parser("source-show"); p.add_argument("id", nargs="?"); p.add_argument("--node"); p.set_defaults(fn=cmd_source_show)
 
-    p = sub.add_parser("ask"); p.add_argument("node"); p.add_argument("--check"); p.add_argument("--variant"); p.add_argument("--fresh", action="store_true")
+    p = sub.add_parser("ask"); p.add_argument("node"); p.add_argument("--check"); p.add_argument("--variant"); p.add_argument("--fresh", action="store_true"); p.add_argument("--why", action="store_true")
     p.add_argument("--kind", choices=list(L.ATTEMPT_KINDS)); p.add_argument("--exit"); p.add_argument("--adhoc", action="store_true"); p.add_argument("--replace", action="store_true")
     p.set_defaults(fn=cmd_ask)
     p = sub.add_parser("pending"); p.add_argument("--keys", action="store_true"); p.set_defaults(fn=cmd_pending)

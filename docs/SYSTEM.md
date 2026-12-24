@@ -98,7 +98,9 @@ Correcting a grade: `state.py regrade Q --reason "..." [--target ATTEMPT|CARD] [
 
 ## Cards
 
-Cards are promoted from prepared checks marked `review: true` (durable concepts, recurring misconceptions, transferable procedures), not from every check. A card keeps all variants of its check; `due` picks the variant asked least recently and prints ready-to-paste text. `kind` is concept / misconception / procedure / task.
+Cards are promoted from prepared checks marked `review: true` (durable concepts, recurring misconceptions, transferable procedures), not from every check. A card keeps all variants of its check; `due` picks the variant asked least recently and prints ready-to-paste text. `kind` is concept / misconception / procedure / task / why.
+
+Big-picture checks: a check with `role: "why"` (always type short) asks what problem the node's idea solves and what goes wrong without it. `ask NODE --why` poses it before the practical check; `record` grades it and creates its card, but leaves coverage and readiness alone, so the practical check still decides whether the node is ready. `ask NODE` never picks it. `prep-node` warns when a node has none and refuses a node that has only a why check. The reason: quizzes on facts did not improve higher-order test performance, higher-order and mixed quizzes did (Agarwal 2019, J. Educ. Psychol. 111(2), 189-209).
 
 Key corrections:
 
@@ -144,7 +146,7 @@ Only `result` is required. Omitted `required_*` are inferred from the result; om
 
 Topic (`prep-topic`): `capability`, `environment`, `chunks [{id,label,nodes}]`, `exit_criteria [{id,text,nodes,checks}]`, `sources [{id,url,title,section,verified}]`. Documents registered with `source-add` are entries `{id, kind: "document", path, role: primary|supplementary, title, pages, page_count, sha256, bytes, added, digested, digest_sha256}`; a later `prep-topic` keeps them even if its `sources` omits them.
 
-Node (`prep-node`): `objective`, `why_needed`, `prerequisites`, `motivation`, `outline []`, `claims [{id,kind,text,scope,boundary,sources}]`, `misconceptions [{id,text,repair}]`, `checks [{id,type,role,load_bearing,review,kind,follows,context,variants [{id,question,code,options,answer,required,accepted,disqualifying,rubric_version}],hints [3],exercise}]`, `code_exercise`, `review_suitability`, `status draft|ready`, `verified`, optional `source_refs [{source,pages,note}]`. A claim's `sources` may carry a locator: `"notes:p14"`.
+Node (`prep-node`): `objective`, `why_needed`, `prerequisites`, `motivation`, `outline []`, `claims [{id,kind,text,scope,boundary,sources}]`, `misconceptions [{id,text,repair}]`, `checks [{id,type,role (normal|fresh|transfer|exit|why),load_bearing,review,kind,follows,context,variants [{id,question,code,options,answer,required,accepted,disqualifying,rubric_version}],hints [3],exercise}]`, `code_exercise`, `review_suitability`, `status draft|ready`, `verified`, optional `source_refs [{source,pages,note}]`. A claim's `sources` may carry a locator: `"notes:p14"`.
 
 Digest (`source-digest ID`, written by the `document-reader` subagent): `summary` (required), `scope_role`, `objectives []`, `sections [{id,title,pages,depth,concepts,notation,exercises,nodes}]`, `prerequisites_outside []`, `node_map [{node,label,pages,focus,depth}]` (a node not in the plan is a proposal), `conflicts [{claim,pages,issue,nodes,resolution}]`. Pages are physical PDF pages. The digest stores the file hash; `prep-status`, `validate` and `source-show` report a document that is missing, not digested, or changed since its digest.
 

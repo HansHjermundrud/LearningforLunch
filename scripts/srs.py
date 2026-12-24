@@ -701,7 +701,7 @@ def main(argv=None):
     p.add_argument("--topic", required=True); p.add_argument("--type", required=True, choices=list(L.CHECK_TYPES))
     p.add_argument("--q", required=True); p.add_argument("--a", required=True)
     p.add_argument("--points"); p.add_argument("--options"); p.add_argument("--task"); p.add_argument("--node"); p.add_argument("--due")
-    p.add_argument("--check"); p.add_argument("--kind", default="concept", choices=["concept", "misconception", "procedure", "task"])
+    p.add_argument("--check"); p.add_argument("--kind", default="concept", choices=["concept", "misconception", "procedure", "task", "why"])
     p.add_argument("--follows"); p.add_argument("--context")
     p.set_defaults(fn=cmd_add)
     p = sub.add_parser("promote"); p.add_argument("--op"); p.set_defaults(fn=cmd_promote)

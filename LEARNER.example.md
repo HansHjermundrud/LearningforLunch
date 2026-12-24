@@ -35,7 +35,7 @@ place to describe how you learn best. Keep it short.
   was unclear and give the question only when I ask for it.
 - When I ask for the check, first ask a short big-picture "why does this exist?" question (what
   problem does it solve, what goes wrong without it), phrased around a small new situation, not a
-  repeat of the explanation's example. Not a card, not recorded as a graded check. Passable =
+  repeat of the explanation's example. It is graded and comes back as a review card. Passable =
   names the problem and what goes wrong without it, in my own words. If not passable: one hint,
   then a simpler re-ask; if still stuck, explain briefly and re-ask once more. The practical
   check comes only after a passable answer.
