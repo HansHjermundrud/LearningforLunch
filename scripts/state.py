@@ -1607,6 +1607,8 @@ def cmd_record(args):
                 card = R.card_from_check(slug, p["node"], check, {c["id"] for c in st.deck["cards"]})
                 st.deck["cards"].append(card)
                 card_msg = f"card {card['id']} created"
+                if R.hold_if_backlogged(st.deck, card, L.today()):
+                    card_msg += " (held until the review backlog shrinks)"
             else:
                 card_msg = f"card {card['id']}"
             skind = attempt["kind"] if attempt["kind"] in L.ATTEMPT_KINDS else "initial"

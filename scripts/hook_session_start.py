@@ -33,6 +33,10 @@ def deck_line() -> str:
     line += f"; {stats['due_next_7_days']} in the next 7 days; {stats['total']} total."
     if stats["due_today"]:
         line += f" A default session covers {stats['session_cards']} (~{stats['session_minutes']:.0f} min). Offer /review before or after the lesson."
+    if stats.get("held"):
+        line += f" {stats['held']} new card(s) held until the backlog is under {stats['backlog_limit']}."
+    if stats.get("paused_by_topic"):
+        line += " Paused topics (do not offer or review unless asked): " + ", ".join(sorted(stats["paused_by_topic"])) + "."
     if stats.get("needs_replacement_check"):
         line += f" {stats['needs_replacement_check']} card(s) had their key corrected and need a fresh check."
     return line

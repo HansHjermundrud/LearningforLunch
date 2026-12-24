@@ -84,7 +84,7 @@ cp learn.config.example.json learn.config.json
 }
 ```
 
-Relative paths resolve from the project root. An empty `timezone` uses local system time; you can also supply a time zone such as `Europe/Oslo`. Optional keys: `reviewMinutes` (review session budget, default 10) and `backupsKeep` (backups kept per state file, default 10).
+Relative paths resolve from the project root. An empty `timezone` uses local system time; you can also supply a time zone such as `Europe/Oslo`. Optional keys: `reviewMinutes` (review session budget, default 10), `backlogLimit` (new cards are held while more than this many are due, default 20) and `backupsKeep` (backups kept per state file, default 10).
 
 For Obsidian, change the three note paths to folders inside your vault. For example, when accessing a Windows vault from WSL:
 

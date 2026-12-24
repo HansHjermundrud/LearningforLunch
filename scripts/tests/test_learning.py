@@ -633,6 +633,44 @@ class TestSrsRules(Base):
         data = json.loads(self.srs("due", "--json", "--all", now="2026-09-30T09:00:00+02:00").stdout)
         self.assertEqual(len(data["selected"]), 6)
 
+    def test_pause_and_unpause_touch_only_the_topics_active_cards(self):
+        a, b = self.make_card(), self.make_card()
+        other = self.srs("add", "--topic", "u", "--type", "short", "--q", "q", "--a", "a", "--points", "p").stdout.strip()
+        self.srs("suspend", b)
+        later = "2026-09-30T09:00:00+02:00"
+        self.assertIn("1 card(s) paused; 1 card(s) still due", self.srs("pause", "t", "--reason", "exam first", now=later).stdout)
+        self.assertEqual([c["id"] for c in json.loads(self.srs("due", "--json", "--all", now=later).stdout)["selected"]], [other])
+        self.assertIn("Paused topics: t (1 cards)", self.srs("stats", now=later).stdout)
+        due = self.card(a)["due"]
+        self.srs("unpause", "t", now=later)
+        self.assertEqual((self.card(a)["suspended"], self.card(a)["due"]), (False, due))
+        self.assertNotIn("paused", self.card(a))
+        self.assertTrue(self.card(b)["suspended"])
+        self.assertNotEqual(self.srs("pause", "nope", "--reason", "x", expect=None).returncode, 0)
+
+    def test_new_cards_are_held_over_the_backlog_limit_and_released_later(self):
+        (self.root / "learn.config.json").write_text(json.dumps(dict(self.config, backlogLimit=2)), "utf-8")
+        old = [self.make_card() for _ in range(3)]
+        later, nxt = "2026-09-30T09:00:00+02:00", "2026-10-01T09:00:00+02:00"
+        self.start_lesson()
+        self.state("ask", "n1", now=later)
+        self.assertIn("(held until", self.record({"result": "pass", "quality": 5}, now=later).stdout)
+        new = next(c for c in self.deck_json()["cards"] if c["node"] == "n1")
+        self.assertEqual((new["held"], len(new["history"])), ("2026-09-30", 1))
+        self.assertIn("Held: 1", self.srs("stats", now=later).stdout)
+        why = {"topic": "t", "node": "n1", "check": "w1", "kind": "why", "variants": [
+            {"id": "v1", "question": "Why?", "answer": "a", "required": ["r"]}]}
+        self.assertNotIn("held", self.srs("promote", stdin=json.dumps(why), now=later).stdout)
+        self.srs("grade", old[0], "3", now=later)
+        self.srs("grade", old[1], "5", now=later)
+        self.assertIn("held", self.card(new["id"]))  # cards due tomorrow still fill the limit
+        out = self.srs("grade", old[2], "5", now=nxt).stdout + self.srs("grade", old[0], "5", now=nxt).stdout
+        self.srs("suspend", next(c["id"] for c in self.deck_json()["cards"] if c.get("kind") == "why"), now=nxt)
+        out += self.srs("grade", old[1], "5", now="2026-10-01T10:00:00+02:00").stdout
+        self.assertIn("1 held card(s) released", out)
+        card = self.card(new["id"])
+        self.assertEqual((card["suspended"], card["due"] >= "2026-10-02"), (False, True))
+
     def test_followup_card_references_and_follows_its_parent(self):
         parent = self.srs("add", "--topic", "t", "--type", "short", "--q", "Can this loop get parallel for? last = b[i]",
                           "--a", "no", "--points", "race on last").stdout.strip()

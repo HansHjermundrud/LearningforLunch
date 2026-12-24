@@ -115,6 +115,15 @@ Follow-up cards: a review card is asked on its own, often days after the lesson,
 
 Review sessions: `due` fills `reviewMinutes` (default 10; per-type cost `reviewCostMinutes`) oldest-due first; the rest are listed as deferred with their due dates unchanged. Code cards go last and are offered if time allows.
 
+## Backlog
+
+- `srs.py pause SLUG --reason "..."` marks every active card of a topic `suspended` plus `paused {date, reason}`. `unpause SLUG` reverses exactly those; cards suspended one by one stay suspended. History and due dates are kept.
+- A new card from `record` or `promote` is held (`suspended` plus `held: <date>`) while more than `backlogLimit` cards are due (default 20, `0` turns it off). Its first grade is kept. Why cards are never held.
+- Each `srs.py grade` releases held cards, oldest first and due the next day at the earliest, as long as the cards due by tomorrow stay within the limit. `pause` does the same.
+- `suspend` and `unsuspend` on one card clear both marks.
+
+The reason: when new items arrive faster than they can be reviewed, learning drops sharply (Reddy et al. 2016). The value 20 is a practical choice, not a researched one.
+
 ## Durability
 
 - Every mutating command: lock → load both files → migrate in memory → mutate → validate schemas → check the on-disk `rev` still matches what was loaded (a hand edit in between is a `ConflictError`, nothing written) → write a journal holding the full content of every file → write each file atomically → delete the journal → release the lock.
@@ -129,7 +138,7 @@ Restore: `python3 scripts/state.py restore --list`, then `restore state/backups/
 
 `state.py`: `show [--full]`, `topics`, `validate`, `migrate`, `backup`, `restore`, `history`, `start`, `goal`, `edge`, `pause`, `resume`, `stop`, `finish`, `log-target`, `plan-set`, `plan-show`, `plan-approve`, `node-add`, `node-edit`, `next-node`, `node-done`, `node-shaky`, `readiness`, `scope`, `next`, `checkpoint`, `correction`, `prep-topic`, `prep-node`, `prep-show`, `prep-status`, `map-show`, `map-done`, `source-add`, `source-digest`, `source-show`, `ask`, `pending`, `answer`, `hint`, `record`, `regrade`.
 
-`srs.py`: `add`, `promote`, `due`, `grade`, `stats`, `list`, `show`, `history`, `forecast`, `suspend`, `unsuspend`, `link`, `replay`, `amend-key`, `invalidate-key`.
+`srs.py`: `add`, `promote`, `due`, `grade`, `stats`, `list`, `show`, `history`, `forecast`, `suspend`, `unsuspend`, `pause`, `unpause`, `link`, `replay`, `amend-key`, `invalidate-key`.
 
 `exercise.py`: `env`, `new`, `check [--file]`, `validate`, `list`.
 

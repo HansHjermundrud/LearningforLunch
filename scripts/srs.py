@@ -28,6 +28,11 @@ Scheduling rules (deck v2):
   - the same --op id applied twice is a no-op
   - days follow the configured timezone; LEARN_NOW=<iso> injects the clock
 
+Backlog rules:
+  - pause SLUG takes a whole topic out of the reviews; unpause SLUG brings back exactly those cards
+  - a new lesson card is held while more than `backlogLimit` cards are due (0 turns this off); why cards are never held
+  - held cards are released oldest first, due the next day, as reviews bring the backlog below the limit
+
 Usage (from the repo root):
   python3 scripts/srs.py add --topic SLUG --type short --q "..." --a "..." [--points "k1;k2"] [--options "A|B|C"] [--task DIR] [--node ID] [--check ID] [--follows REF] [--context "..."]
   python3 scripts/srs.py promote < card.json         # {"topic","node","check","type","kind","variants":[...]}
@@ -39,6 +44,7 @@ Usage (from the repo root):
   python3 scripts/srs.py history ID
   python3 scripts/srs.py forecast [--days 14]
   python3 scripts/srs.py suspend ID | unsuspend ID
+  python3 scripts/srs.py pause SLUG --reason "..." | unpause SLUG
   python3 scripts/srs.py link ID --follows REF [--context "..."] | link ID --clear   # mark a follow-up question
   python3 scripts/srs.py replay ID [ID ...]                 # rebuild schedule from history (after a rule change)
   python3 scripts/srs.py amend-key ID --reason "..." < key.json        # clarify a key; history stays valid
@@ -234,6 +240,34 @@ def invalidate_key(card: dict, new: dict, reason: str, day: str) -> int:
 
 def is_due(card: dict, on: str) -> bool:
     return not card.get("suspended") and card["due"] <= on
+
+
+def due_count(cards: list[dict], on: str) -> int:
+    return sum(1 for c in cards if is_due(c, on))
+
+
+def hold_if_backlogged(deck: dict, card: dict, on: str) -> bool:
+    """Keep a NEW card out of the reviews while the backlog is over the limit. Its history is kept.
+    Why cards are exempt: there is one per node and they carry the big picture."""
+    limit = int(L.config().get("backlogLimit", 20))
+    if limit <= 0 or card.get("kind") == "why" or due_count([c for c in deck["cards"] if c is not card], on) <= limit:
+        return False
+    card.update({"suspended": True, "held": on})
+    return True
+
+
+def release_held(deck: dict, on: str) -> list[str]:
+    """Bring held cards back, oldest first, while there is room under the limit. Cards due tomorrow
+    count too, so the released ones cannot recreate the backlog."""
+    limit = int(L.config().get("backlogLimit", 20))
+    held = sorted((c for c in deck["cards"] if c.get("held")), key=lambda c: (c["held"], c["created"], c["id"]))
+    tomorrow = L.date_add(on, 1)
+    room = len(held) if limit <= 0 else max(0, limit - due_count(deck["cards"], tomorrow))
+    for c in held[:room]:
+        c.pop("held")
+        c["suspended"] = False
+        c["due"] = max(c["due"], tomorrow)
+    return [c["id"] for c in held[:room]]
 
 
 def estimate_minutes(card: dict) -> float:
@@ -478,8 +512,9 @@ def cmd_promote(args):
             return
         card = card_from_check(data["topic"], data["node"], check, {c["id"] for c in st.deck["cards"]})
         st.deck["cards"].append(card)
+        held = hold_if_backlogged(st.deck, card, L.today())
         st.commit(op_id=args.op)
-        print(card["id"])
+        print(card["id"] + (" (held until the review backlog shrinks)" if held else ""))
 
 
 def cmd_due(args):
@@ -528,7 +563,10 @@ def cmd_grade(args):
             card.pop("needs_replacement_check", None)
         flagged = _update_retention(st.state, card, outcome["q"], args.kind)
         st.state["last_grade"] = {"ts": L.ts(), "card": card["id"], "entry": len(card["history"]) - 1}
+        released = release_held(st.deck, L.today())
         st.commit(op_id=args.op)
+        if released:
+            print(f"backlog under the limit: {len(released)} held card(s) released, due from tomorrow")
         if flagged:
             print(flagged)
         cap = f" (capped from {args.q}: {outcome['capped']})" if outcome["capped"] else ""
@@ -567,6 +605,11 @@ def cmd_stats(args):
     per_topic: dict[str, int] = {}
     for c in due_today:
         per_topic[c["topic"]] = per_topic.get(c["topic"], 0) + 1
+    held = sum(1 for c in deck["cards"] if c.get("held"))
+    paused: dict[str, int] = {}
+    for c in deck["cards"]:
+        if c.get("paused"):
+            paused[c["topic"]] = paused.get(c["topic"], 0) + 1
     last = max((h["date"] for c in cards for h in c.get("history", [])), default=None)
     selected, deferred, minutes = select_due(cards, on, float(L.config().get("reviewMinutes", 10)), None)
     data = {
@@ -575,6 +618,7 @@ def cmd_stats(args):
         "due_by_topic": per_topic, "last_review": last,
         "by_type": {t: sum(1 for c in cards if c["type"] == t) for t in ("short", "mcq", "code")},
         "session_minutes": round(minutes, 1), "session_cards": len(selected), "deferred": len(deferred),
+        "held": held, "paused_by_topic": paused, "backlog_limit": int(L.config().get("backlogLimit", 20)),
         "needs_replacement_check": sum(1 for c in cards if c.get("needs_replacement_check")),
     }
     if args.json:
@@ -587,6 +631,10 @@ def cmd_stats(args):
     print("By type: " + ", ".join(f"{k} {v}" for k, v in data["by_type"].items()) + (f" · last review {last}" if last else ""))
     if data["due_today"]:
         print(f"A default session takes {data['session_cards']} of them (~{data['session_minutes']:.0f} min); {data['deferred']} deferred.")
+    if held:
+        print(f"Held: {held} new card(s) wait until fewer than {data['backlog_limit']} cards are due.")
+    if paused:
+        print("Paused topics: " + ", ".join(f"{k} ({v} cards)" for k, v in sorted(paused.items())) + " (srs.py unpause SLUG)")
 
 
 def cmd_list(args):
@@ -637,8 +685,41 @@ def cmd_suspend(args, value=True):
     with L.Store(write=True) as st:
         card = find(st.deck, args.id)
         card["suspended"] = value
+        card.pop("held", None)
+        card.pop("paused", None)
         st.commit()
         print(f"{card['id']} {'suspended' if value else 'active'}")
+
+
+def cmd_pause(args):
+    """Take a topic out of the reviews. Only active and held cards are marked, so unpause cannot
+    bring back a card that was suspended on its own."""
+    with L.Store(write=True) as st:
+        cards = [c for c in st.deck["cards"] if c["topic"] == args.topic]
+        if not cards:
+            raise L.LearnError(f"no cards in topic {args.topic!r}; known: {sorted({c['topic'] for c in st.deck['cards']})}")
+        n = 0
+        for c in cards:
+            if c.get("suspended") and not c.get("held"):
+                continue
+            c.pop("held", None)
+            c.update({"suspended": True, "paused": {"date": L.today(), "reason": args.reason}})
+            n += 1
+        release_held(st.deck, L.today())
+        st.commit()
+        print(f"{args.topic}: {n} card(s) paused; {due_count(st.deck['cards'], L.today())} card(s) still due today")
+
+
+def cmd_unpause(args):
+    with L.Store(write=True) as st:
+        cards = [c for c in st.deck["cards"] if c["topic"] == args.topic and c.get("paused")]
+        if not cards:
+            raise L.LearnError(f"no paused cards in topic {args.topic!r}")
+        for c in cards:
+            c.pop("paused")
+            c["suspended"] = False
+        st.commit()
+        print(f"{args.topic}: {len(cards)} card(s) active again; {due_count(st.deck['cards'], L.today())} card(s) due today")
 
 
 def cmd_replay(args):
@@ -718,6 +799,8 @@ def main(argv=None):
     p = sub.add_parser("forecast"); p.add_argument("--days", type=int, default=14); p.set_defaults(fn=cmd_forecast)
     p = sub.add_parser("suspend"); p.add_argument("id"); p.set_defaults(fn=lambda a: cmd_suspend(a, True))
     p = sub.add_parser("unsuspend"); p.add_argument("id"); p.set_defaults(fn=lambda a: cmd_suspend(a, False))
+    p = sub.add_parser("pause"); p.add_argument("topic"); p.add_argument("--reason", required=True); p.set_defaults(fn=cmd_pause)
+    p = sub.add_parser("unpause"); p.add_argument("topic"); p.set_defaults(fn=cmd_unpause)
     p = sub.add_parser("replay"); p.add_argument("ids", nargs="+"); p.set_defaults(fn=cmd_replay)
     p = sub.add_parser("link"); p.add_argument("id"); p.add_argument("--follows"); p.add_argument("--context")
     p.add_argument("--clear", action="store_true"); p.set_defaults(fn=cmd_link)

@@ -110,6 +110,8 @@ One practical check by default. Add a second only to resolve a concrete doubt: a
 
 Coding tasks: the `code-task` skill. Short predict/run/explain/modify activities during a long programming topic; a few substantial tasks aligned to the goal; not a 25-minute exercise after every node.
 
+While more than `backlogLimit` cards (20 by default) are due, `record` holds new practical cards and releases them as reviews catch up; why cards are never held. Before starting a new topic with the backlog over the limit, say so in one sentence and offer a review first. If the learner resumes a topic whose cards are paused, ask whether to bring them back (`srs.py unpause <slug>`).
+
 Keep bookkeeping out of the learner-facing text: never announce saves, card ids, attempt ids, grades' internals or readiness labels. Say what was right and what was missing.
 
 ## Evidence

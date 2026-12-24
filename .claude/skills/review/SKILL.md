@@ -13,7 +13,7 @@ Reviews test recall of prepared cards, grade honestly against the committed key,
 1. `python3 scripts/srs.py due --json` (add `--topic <slug>`, `--limit N` or `--budget MIN` if asked). The default selection fits the configured time budget (`reviewMinutes`, 10 by default), oldest due first; deferred cards keep their due dates and are listed. Do not ask the learner for a budget. Long coding cards are placed last: offer them if time allows.
 2. If nothing is due: say so, show `python3 scripts/srs.py forecast --days 7`, offer to review ahead of schedule (an early success does not accelerate the schedule) or stop.
 3. Mirror to a dated review note: `python3 scripts/state.py log-target "<reviewsDir>/<today> review.md"` (reviewsDir from `learn.config.json`).
-4. Say how many cards, which topics, roughly how long.
+4. Say how many cards, which topics, roughly how long. Paused topics are out of the reviews: do not offer them unless the learner asks (`python3 scripts/srs.py unpause <slug>` brings one back). If the learner wants to put a topic aside: `python3 scripts/srs.py pause <slug> --reason "..."`.
 
 ## For each card, one at a time
 

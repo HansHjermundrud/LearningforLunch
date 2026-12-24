@@ -52,6 +52,7 @@ DEFAULTS = {
     "timezone": "",
     "checkpointMinutes": 12,
     "reviewMinutes": 10,
+    "backlogLimit": 20,
     "reviewCostMinutes": {"short": 2.5, "mcq": 1.0, "code": 12.0},
     "lockStaleSeconds": 60,
     "backupsKeep": 10,

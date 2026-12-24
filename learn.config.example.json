@@ -7,5 +7,6 @@
   "stateDir": "state",
   "resourcesDir": "resources",
   "timezone": "",
-  "checkpointMinutes": 12
+  "checkpointMinutes": 12,
+  "backlogLimit": 20
 }
